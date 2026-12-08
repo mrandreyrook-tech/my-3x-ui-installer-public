@@ -31,7 +31,7 @@ source ./run-install.sh --profile public
 
 ## После установки
 
-После восстановления собственной резервнойной копии базы 3x-ui проверь правила firewall:
+После восстановления собственной резервной копии базы 3x-ui проверь правила firewall:
 
 ```bash
 bash /root/port-sync.sh --check
