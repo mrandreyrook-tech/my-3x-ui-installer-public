@@ -57,7 +57,7 @@ server {
 EOF
 
 if [[ "$TEST_MODE" -eq 0 ]]; then
-  [[ -s "$CERT" && -s "$KEY" ]] || die "Не найдены upstream Let's Encrypt сертификат и ключ: $CERT"
+  [[ -s "$CERT" && -s "$KEY" ]] || die "Не найдены ACME-сертификат и ключ: $CERT"
   backup_file "$REALITY_SITE"
   cat > "$REALITY_SITE" <<EOF
 server {
@@ -86,7 +86,7 @@ EOF
   "$ACME_BIN" --install-cert -d "$DOMAIN" \
     --key-file "$KEY" \
     --fullchain-file "$CERT" \
-    --reloadcmd "systemctl restart x-ui && nginx -t && systemctl reload nginx"
+    --reloadcmd "nginx -t && systemctl restart x-ui && systemctl reload-or-restart nginx"
 else
   rm -f /etc/nginx/sites-enabled/reality-decoy
 fi
