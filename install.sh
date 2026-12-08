@@ -98,7 +98,6 @@ check_config(){
   CHECK_DESCRIPTION="3x-ui subscription theme page exists"
   check test -s "$SUBSCRIPTION_THEME_FILE"
   CHECK_DESCRIPTION="command timing helper exists"
-  check test -r "$ROOT_DIR/lib/command_timing.sh"
   CHECK_DESCRIPTION="port-sync.sh exists"
   check test -r "$ROOT_DIR/port-sync.sh"
   CHECK_DESCRIPTION="domain is valid"
@@ -108,7 +107,7 @@ check_config(){
     check test -r "$ROOT_DIR/modules/$module.sh"
   done
   if command -v bash >/dev/null 2>&1; then
-    for script in "$ROOT_DIR/install.sh" "$ROOT_DIR/port-sync.sh" "$ROOT_DIR"/modules/*.sh "$ROOT_DIR/lib/common.sh" "$ROOT_DIR/lib/command_timing.sh" "$ROOT_DIR/config/settings.sh"; do
+    for script in "$ROOT_DIR/install.sh" "$ROOT_DIR/port-sync.sh" "$ROOT_DIR"/modules/*.sh "$ROOT_DIR/lib/common.sh" "$ROOT_DIR/config/settings.sh"; do
       CHECK_DESCRIPTION="Bash syntax: ${script#"$ROOT_DIR/"}"
       check bash -n "$script"
     done
@@ -546,4 +545,3 @@ printf 'АДРЕС ПАНЕЛИ: %s\n' "$PANEL_URL"
 printf '%s\n' '============================================================'
 printf '\n'
 
-timing_report
