@@ -277,7 +277,8 @@ Options:
   --list              List available modules.
   --check             Validate configuration, required files and Bash syntax.
   --test-mode         Run installation without DNS validation and certificate issuance.
-  --skip-cert         Run normal installation but skip Let's Encrypt certificate issuance.
+  --skip-cert         Run normal installation but skip certificate issuance.
+  --zerossl           Run normal installation and issue a ZeroSSL certificate via acme.sh.
   --profile public    Interactive public installation profile.
   --module NAME       Run one module directly (requires root).
 
@@ -293,6 +294,7 @@ list_modules() {
 
 TEST_MODE=0
 SKIP_CERT=0
+ZEROSSL_MODE=0
 CHECK_ONLY=0
 MODULE_NAME=""
 MODULE_ARGS=()
@@ -303,6 +305,7 @@ while (($#)); do
     --check) CHECK_ONLY=1; shift ;;
     --test-mode) TEST_MODE=1; shift ;;
     --skip-cert) SKIP_CERT=1; shift ;;
+    --zerossl) ZEROSSL_MODE=1; shift ;;
     --module)
       [[ $# -ge 2 && -n "$2" ]] || { usage >&2; exit 2; }
       MODULE_NAME="$2"
@@ -314,6 +317,10 @@ while (($#)); do
 ' "$1" >&2; usage >&2; exit 2 ;;
   esac
 done
+
+if [[ "$ZEROSSL_MODE" -eq 1 && ( "$SKIP_CERT" -eq 1 || "$TEST_MODE" -eq 1 ) ]]; then
+  die "--zerossl нельзя использовать вместе с --skip-cert или --test-mode."
+fi
 
 if [[ -n "$MODULE_NAME" ]]; then
   case "$MODULE_NAME" in
@@ -335,6 +342,19 @@ fi
 
 require_root
 check_config || die "Configuration check failed."
+
+ZEROSSL_EMAIL=""
+ZEROSSL_EAB_KID=""
+ZEROSSL_EAB_HMAC_KEY=""
+if [[ "$ZEROSSL_MODE" -eq 1 ]]; then
+  printf '\n%s\n' "Для ZeroSSL нужны email аккаунта и EAB credentials из личного кабинета ZeroSSL."
+  read -r -p "Email аккаунта ZeroSSL: " ZEROSSL_EMAIL
+  [[ "$ZEROSSL_EMAIL" =~ ^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$ ]] || die "Некорректный email ZeroSSL."
+  read -r -p "EAB KID: " ZEROSSL_EAB_KID
+  read -r -s -p "EAB HMAC Key: " ZEROSSL_EAB_HMAC_KEY
+  printf '\n'
+  [[ -n "$ZEROSSL_EAB_KID" && -n "$ZEROSSL_EAB_HMAC_KEY" ]] || die "EAB KID и EAB HMAC Key обязательны."
+fi
 
 AUTO_UPDATE_GUARD_ACTIVE=0
 AUTO_UPDATE_MASKED_UNITS=()
@@ -424,7 +444,7 @@ if ! command -v x-ui >/dev/null 2>&1; then
       systemctl is-active --quiet nginx || die "Порт 80 занят, но Nginx не активен. Освободи порт 80 перед выпуском сертификата; установщик не будет останавливать неизвестный процесс."
       NGINX_RESTART_REQUIRED=1
       trap restore_nginx_after_acme EXIT
-      log WARN "Временно останавливаю Nginx для выпуска Let's Encrypt сертификата через HTTP-01 на порту 80."
+      log WARN "Временно останавливаю Nginx, чтобы освободить порт 80 для ACME HTTP-01."
       systemctl stop nginx || die "Не удалось временно остановить Nginx."
       if ss -H -ltn 'sport = :80' | grep -q .; then
         die "Порт 80 остался занят после остановки Nginx. Сертификат не запрашивался; проверь слушающие процессы."
@@ -447,13 +467,13 @@ if ! command -v x-ui >/dev/null 2>&1; then
     XUI_PASSWORD="$PANEL_PASS" \
     XUI_PANEL_PORT="$PANEL_PORT" \
     XUI_WEB_BASE_PATH="$PANEL_BASE_PATH" \
-    XUI_SSL_MODE="$([[ "$TEST_MODE" -eq 1 || "$SKIP_CERT" -eq 1 ]] && printf none || printf domain)" \
+    XUI_SSL_MODE="$([[ "$TEST_MODE" -eq 1 || "$SKIP_CERT" -eq 1 || "$ZEROSSL_MODE" -eq 1 ]] && printf none || printf domain)" \
     XUI_DOMAIN="$DOMAIN" \
     XUI_ACME_HTTP_PORT=80 \
     bash <(curl -fsSL https://raw.githubusercontent.com/MHSanaei/3x-ui/main/install.sh)
   )
 
-  if [[ "$NGINX_RESTART_REQUIRED" -eq 1 ]]; then
+  if [[ "$NGINX_RESTART_REQUIRED" -eq 1 && "$ZEROSSL_MODE" -eq 0 ]]; then
     log "Сертификат выпущен. Запускаю Nginx обратно."
     systemctl start nginx
     NGINX_RESTART_REQUIRED=0
@@ -468,6 +488,34 @@ XUI_BIN="/usr/local/x-ui/x-ui"
 [[ -x "$XUI_BIN" ]] || die "Не найден бинарный файл CLI 3x-ui: $XUI_BIN"
 XUI_VERSION="$("$XUI_BIN" -v 2>&1)" || die "Не удалось определить установленную версию 3x-ui."
 log "Версия 3x-ui: $XUI_VERSION"
+
+if [[ "$ZEROSSL_MODE" -eq 1 ]]; then
+  log "Установка acme.sh для выпуска сертификата ZeroSSL."
+  curl -fsSL https://get.acme.sh | sh -s email="$ZEROSSL_EMAIL"
+  ACME_BIN="/root/.acme.sh/acme.sh"
+  [[ -x "$ACME_BIN" ]] || die "Не удалось установить acme.sh."
+  "$ACME_BIN" --register-account --server zerossl \
+    --eab-kid "$ZEROSSL_EAB_KID" \
+    --eab-hmac-key "$ZEROSSL_EAB_HMAC_KEY" \
+    -m "$ZEROSSL_EMAIL" || die "Не удалось зарегистрировать ACME-аккаунт ZeroSSL."
+  unset ZEROSSL_EAB_KID ZEROSSL_EAB_HMAC_KEY
+  log "Запрос сертификата ZeroSSL для $DOMAIN через HTTP-01."
+  "$ACME_BIN" --issue --server zerossl --standalone -d "$DOMAIN" --keylength ec-256 || die "ZeroSSL не выдал сертификат. Проверь DNS и доступность TCP/80."
+  CERT="/root/cert/$DOMAIN/fullchain.pem"
+  KEY="/root/cert/$DOMAIN/privkey.pem"
+  install -d -m 700 "/root/cert/$DOMAIN"
+  "$ACME_BIN" --install-cert -d "$DOMAIN" --ecc \
+    --key-file "$KEY" \
+    --fullchain-file "$CERT" \
+    --reloadcmd "systemctl restart x-ui" || die "Не удалось установить сертификат ZeroSSL в постоянные пути."
+  [[ -s "$CERT" && -s "$KEY" ]] || die "После установки ZeroSSL не найдены файлы сертификата и ключа."
+  if [[ "$NGINX_RESTART_REQUIRED" -eq 1 ]]; then
+    log "Сертификат ZeroSSL получен. Запускаю Nginx обратно."
+    systemctl start nginx || die "Не удалось запустить ранее активный Nginx."
+    NGINX_RESTART_REQUIRED=0
+    trap restore_auto_updates EXIT
+  fi
+fi
 
 # Install the user's subscription HTML template unchanged.
 SUBSCRIPTION_THEME_TARGET="/etc/x-ui/theme/index.html"
@@ -561,9 +609,9 @@ log "UFW установлен, но политика firewall не меняла�
 
 if [[ "$TEST_MODE" -eq 1 || "$SKIP_CERT" -eq 1 ]]; then
   if [[ "$TEST_MODE" -eq 1 ]]; then
-    log WARN "TEST MODE: upstream Let's Encrypt issuance skipped; Nginx TLS decoy will be omitted."
+    log WARN "TEST MODE: certificate issuance skipped; Nginx TLS decoy will be omitted."
   else
-    log WARN "SKIP CERT MODE: Let's Encrypt issuance skipped; panel and site will use HTTP until a certificate is installed."
+    log WARN "SKIP CERT MODE: certificate issuance skipped; panel and site will use HTTP until a certificate is installed."
   fi
 else
   CERT="/root/cert/$DOMAIN/fullchain.pem"
