@@ -500,11 +500,11 @@ if [[ "$ZEROSSL_MODE" -eq 1 ]]; then
     -m "$ZEROSSL_EMAIL" || die "Не удалось зарегистрировать ACME-аккаунт ZeroSSL."
   unset ZEROSSL_EAB_KID ZEROSSL_EAB_HMAC_KEY
   log "Запрос сертификата ZeroSSL для $DOMAIN через HTTP-01."
-  "$ACME_BIN" --issue --server zerossl --standalone -d "$DOMAIN" --keylength ec-256 || die "ZeroSSL не выдал сертификат. Проверь DNS и доступность TCP/80."
+  "$ACME_BIN" --issue --server zerossl --standalone -d "$DOMAIN" --keylength 2048 || die "ZeroSSL не выдал сертификат. Проверь DNS и доступность TCP/80."
   CERT="/root/cert/$DOMAIN/fullchain.pem"
   KEY="/root/cert/$DOMAIN/privkey.pem"
   install -d -m 700 "/root/cert/$DOMAIN"
-  "$ACME_BIN" --install-cert -d "$DOMAIN" --ecc \
+  "$ACME_BIN" --install-cert -d "$DOMAIN" \
     --key-file "$KEY" \
     --fullchain-file "$CERT" \
     --reloadcmd "systemctl restart x-ui" || die "Не удалось установить сертификат ZeroSSL в постоянные пути."
