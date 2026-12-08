@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=../lib/common.sh
+source "$ROOT_DIR/lib/common.sh"
+# shellcheck source=../config/settings.sh
+source "$ROOT_DIR/config/settings.sh"
+ensure_logging
+require_root
+
+TEST_MODE=0
+[[ "${1:-}" == "--test-mode" ]] && TEST_MODE=1
+
+PAGE_SOURCE="$ROOT_DIR/assets/videovault/index.html"
+WEB_ROOT="/var/www/html"
+DEFAULT_SITE="/etc/nginx/sites-available/default"
+REALITY_SITE="/etc/nginx/sites-available/reality-decoy"
+CERT="/root/cert/$DOMAIN/fullchain.pem"
+KEY="/root/cert/$DOMAIN/privkey.pem"
+
+[[ -s "$PAGE_SOURCE" ]] || die "Не найдена страница VideoVault: $PAGE_SOURCE"
+apt-get update
+apt-get install -y nginx
+
+install -d -m 755 "$WEB_ROOT"
+backup_file "$WEB_ROOT/index.html"
+install -m 644 "$PAGE_SOURCE" "$WEB_ROOT/index.html"
+
+backup_file "$DEFAULT_SITE"
+cat > "$DEFAULT_SITE" <<EOF
+server {
+    listen 80 default_server;
+    listen [::]:80 default_server;
+    server_name $DOMAIN;
+    root $WEB_ROOT;
+    index index.html;
+
+    location / {
+        try_files \$uri \$uri/ =404;
+    }
+}
+EOF
+
+if [[ "$TEST_MODE" -eq 0 ]]; then
+  [[ -s "$CERT" && -s "$KEY" ]] || die "Не найдены upstream Let's Encrypt сертификат и ключ: $CERT"
+  backup_file "$REALITY_SITE"
+  cat > "$REALITY_SITE" <<EOF
+server {
+    listen $NGINX_REALITY_LISTEN ssl http2;
+    server_name $DOMAIN;
+    root $WEB_ROOT;
+    index index.html;
+
+    ssl_certificate $CERT;
+    ssl_certificate_key $KEY;
+    ssl_protocols TLSv1.2 TLSv1.3;
+
+    location / {
+        try_files \$uri \$uri/ =404;
+    }
+}
+EOF
+  install -d -m 755 /etc/nginx/sites-enabled
+  ln -sfn "$REALITY_SITE" /etc/nginx/sites-enabled/reality-decoy
+
+  # Reuse the acme.sh installation created by 3x-ui's built-in Let's Encrypt
+  # workflow. This only registers Nginx deployment/reload on renewal; it does
+  # not issue or renew a second certificate.
+  ACME_BIN="/root/.acme.sh/acme.sh"
+  [[ -x "$ACME_BIN" ]] || die "Не найден acme.sh: $ACME_BIN"
+  "$ACME_BIN" --install-cert -d "$DOMAIN" \
+    --key-file "$KEY" \
+    --fullchain-file "$CERT" \
+    --reloadcmd "systemctl restart x-ui && nginx -t && systemctl reload nginx"
+else
+  rm -f /etc/nginx/sites-enabled/reality-decoy
+fi
+
+ln -sfn "$DEFAULT_SITE" /etc/nginx/sites-enabled/default
+nginx -t
+systemctl enable --now nginx
+systemctl reload nginx
+systemctl is-active --quiet nginx || die "Nginx не запущен."
+VIDEO_PAGE="$(curl -fsS -H "Host: $DOMAIN" http://127.0.0.1/)" || die "Не удалось получить страницу VideoVault через Nginx."
+grep -Fq "VideoVault" <<< "$VIDEO_PAGE" || die "Nginx отдаёт страницу, но маркер VideoVault не найден."
+log INFO "VideoVault установлен: http://$DOMAIN/"
+if [[ "$TEST_MODE" -eq 0 ]]; then
+  log INFO "Локальный TLS decoy Nginx слушает $NGINX_REALITY_LISTEN."
+else
+  log WARN "TEST MODE: локальный TLS decoy пропущен, поскольку сертификат не выпускался."
+fi
