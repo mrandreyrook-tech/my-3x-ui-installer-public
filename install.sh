@@ -201,6 +201,10 @@ elif [[ "$PROFILE" == owner && -z "$SSH_KEY_VALUE" ]]; then
 fi
 if [[ "$PROFILE" == owner && -n "$SSH_KEY_VALUE" ]]; then
   grep -Eq '^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)) [A-Za-z0-9+/=]+' <<< "$SSH_KEY_VALUE" || die "Некорректный SSH public key."
+  log "Смена пароля root для личного профиля."
+  log WARN "Задай новый пароль root. Ввод скрыт; пароль не записывается в журналы."
+  passwd root || die "Не удалось изменить пароль root."
+  log "Пароль root успешно изменён."
 fi
 
 valid_port(){ [[ "$1" =~ ^[0-9]{1,5}$ ]] && (( 10#$1 >= 1 && 10#$1 <= 65535 )); }
@@ -237,8 +241,10 @@ check_config(){
   if [[ "$PANEL_BASE_PATH" =~ ^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*$ ]]; then check true; else check false; fi
   CHECK_DESCRIPTION="subscription path is valid"
   if [[ "$SUB_PATH" =~ ^/[A-Za-z0-9/_-]+/$ ]]; then check true; else check false; fi
-  CHECK_DESCRIPTION="VideoVault page exists"
+  CHECK_DESCRIPTION="Public VideoVault page exists"
   check test -s "$ROOT_DIR/assets/videovault/index.html"
+  CHECK_DESCRIPTION="Owner ROOK video-hosting page exists"
+  check test -s "$ROOT_DIR/assets/owner-video/index.html"
   CHECK_DESCRIPTION="3x-ui subscription theme page exists"
   check test -s "$SUBSCRIPTION_THEME_FILE"
   CHECK_DESCRIPTION="port-sync.sh exists"
@@ -563,12 +569,11 @@ else
   systemctl is-active --quiet x-ui || die "Панель 3x-ui не запустилась после подключения сертификата."
 fi
 
-# Install the existing VideoVault site and reproduce the known Nginx layout.
-if [[ "$TEST_MODE" -eq 1 ]]; then
-  bash "$ROOT_DIR/modules/nginx.sh" --test-mode
-else
-  bash "$ROOT_DIR/modules/nginx.sh"
-fi
+# Select a separate demo site for the owner profile; keep public VideoVault unchanged.
+NGINX_ARGS=()
+[[ "$PROFILE" == owner ]] && NGINX_ARGS+=(--owner)
+[[ "$TEST_MODE" -eq 1 ]] && NGINX_ARGS+=(--test-mode)
+bash "$ROOT_DIR/modules/nginx.sh" "${NGINX_ARGS[@]}"
 
 # Cron is explicitly pinned to Moscow time; do not rely on system cron's timezone behavior.
 CRON_FILE="/etc/cron.d/my-3x-ui-xray-restart"
