@@ -354,11 +354,6 @@ grep -qx 'pubkeyauthentication yes' <<< "$SSH_EFFECTIVE" || die "sshd не ра�
 grep -Eq '^permitrootlogin (yes|prohibit-password)$' <<< "$SSH_EFFECTIVE" || die "Текущая конфигурация не разрешает безопасный root-вход по ключу."
 reload_sshd || die "Не удалось перечитать SSH с разрешённой аутентификацией по ключу."
 
-log "Обязательная смена пароля системной учётной записи root."
-log WARN "Задай новый пароль root. Ввод скрыт; пароль не записывается в журналы."
-passwd root || die "Не удалось изменить пароль root."
-log "Пароль root успешно изменён."
-
 read -r -p "Открой вторую SSH-сессию и проверь root-вход этим ключом. После успешного входа введи y: " SSH_CONFIRM
 [[ "$SSH_CONFIRM" =~ ^[Yy]$ ]] || die "Проверка root-входа по ключу не подтверждена; прежняя SSH-конфигурация будет восстановлена."
 
@@ -381,11 +376,14 @@ rm -f -- "$SSH_TEMP"
 log "Root-вход по ключу подтверждён пользователем; вход root по паролю через SSH запрещён."
 else
   log WARN "SSH-ключ не задан. Настройки SSH и способ текущего входа не изменяются."
-  log "Смена пароля системной учётной записи root."
-  log WARN "Задай новый пароль root. Ввод скрыт; пароль не записывается в журналы."
-  passwd root || die "Не удалось изменить пароль root."
-  log "Пароль root успешно изменён."
 fi
+
+# Смена пароля root выполняется сразу после завершения настройки SSH,
+# независимо от того, был ли добавлен SSH public key.
+log "Обязательная смена пароля системной учётной записи root."
+log WARN "Задай новый пароль root. Ввод скрыт; пароль не записывается в журналы."
+passwd root || die "Не удалось изменить пароль root."
+log "Пароль root успешно изменён."
 
 # The official upstream installer with no version argument selects the latest stable release.
 # Do not pass dev-latest: that is a rolling development build.
