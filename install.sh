@@ -351,7 +351,7 @@ if ! command -v x-ui >/dev/null 2>&1; then
   (
     APT_CONFIG_FILE="$(mktemp)"
     trap 'rm -f -- "$APT_CONFIG_FILE"' EXIT
-    printf '%s\\n' 'DPkg::Lock::Timeout "600";' > "$APT_CONFIG_FILE"
+    printf '%s\n' 'DPkg::Lock::Timeout "600";' > "$APT_CONFIG_FILE"
     export APT_CONFIG="$APT_CONFIG_FILE"
     wait_for_apt_locks
 
