@@ -137,7 +137,7 @@ configure_ssh() {
   cat > "$SSH_CANDIDATE" <<'EOF'
   PubkeyAuthentication yes
   PermitRootLogin prohibit-password
-  EOF
+EOF
   chmod 600 "$SSH_CANDIDATE"
   mv -f -- "$SSH_CANDIDATE" "$SSHD_DROPIN"
   sshd -t || die "Новая SSH-политика не прошла проверку; будет выполнен откат."
@@ -154,12 +154,6 @@ configure_ssh() {
     log WARN "SSH-ключ не задан. Настройки SSH и способ текущего входа не изменяются."
   fi
   
-  # Смена пароля root выполняется сразу после завершения настройки SSH,
-  # независимо от того, был ли добавлен SSH public key.
-  log "Обязательная смена пароля системной учётной записи root."
-  log WARN "Задай новый пароль root. Ввод скрыт; пароль не записывается в журналы."
-  passwd root || die "Не удалось изменить пароль root."
-  log "Пароль root успешно изменён."
 }
 
 if [[ "$PROFILE" == public ]]; then
