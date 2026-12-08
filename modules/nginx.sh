@@ -19,8 +19,8 @@ CERT="/root/cert/$DOMAIN/fullchain.pem"
 KEY="/root/cert/$DOMAIN/privkey.pem"
 
 [[ -s "$PAGE_SOURCE" ]] || die "Не найдена страница VideoVault: $PAGE_SOURCE"
-apt-get update
-apt-get install -y nginx
+apt_get update
+apt_get install -y nginx
 
 install -d -m 755 "$WEB_ROOT"
 backup_file "$WEB_ROOT/index.html"
