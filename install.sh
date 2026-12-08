@@ -602,5 +602,28 @@ printf 'ЛОГИН: %s\n' "$PANEL_USER"
 printf 'ПАРОЛЬ: %s\n' "$PANEL_PASS_DISPLAY"
 unset PANEL_PASS_DISPLAY
 printf '%s\n' '============================================================'
+printf '%s\n' '============================================================'
+printf '%s\n' '       НАСТРОЙКА VLESS REALITY ДЛЯ РАБОТЫ ЗАГЛУШКИ'
+printf '%s\n' '============================================================'
+printf '%s\n' 'После установки открой панель 3x-ui и создай inbound:'
+printf '%s\n' '  Protocol: VLESS'
+printf '%s\n' '  Port: 443 (если свободен)'
+printf '%s\n' '  Network: TCP (RAW)'
+printf '%s\n' '  Security: REALITY'
+printf '%s\n' '  Destination (dest): 127.0.0.1:8443'
+printf '  Server Name (SNI): %s\n' "$DOMAIN"
+printf '%s\n' '  uTLS: chrome'
+printf '%s\n' '  SpiderX: /'
+printf '%s\n' 'Сгенерируй REALITY key pair и Short ID средствами 3x-ui.'
+printf '%s\n' 'Для клиента используй созданный UUID, public key, Short ID и SNI.'
+printf '%s\n' 'Если включён Flow xtls-rprx-vision, укажи такой же Flow в клиенте.'
+printf '%s\n' 'Сохрани inbound. Затем проверь firewall:'
+printf '%s\n' '  bash /root/port-sync.sh --check'
+printf '%s\n' '  bash /root/port-sync.sh'
+printf '%s\n' 'Подтверди добавление TCP/443, если план корректен.'
+printf '%s\n' 'Также разреши входящий TCP/443 в firewall панели управления VPS.'
+printf '%s\n' 'После этого сайт-заглушка будет использоваться как REALITY destination.'
+printf '%s\n' '============================================================'
+printf '\n'
 printf '\n'
 
