@@ -381,6 +381,10 @@ rm -f -- "$SSH_TEMP"
 log "Root-вход по ключу подтверждён пользователем; вход root по паролю через SSH запрещён."
 else
   log WARN "SSH-ключ не задан. Настройки SSH и способ текущего входа не изменяются."
+  log "Смена пароля системной учётной записи root."
+  log WARN "Задай новый пароль root. Ввод скрыт; пароль не записывается в журналы."
+  passwd root || die "Не удалось изменить пароль root."
+  log "Пароль root успешно изменён."
 fi
 
 # The official upstream installer with no version argument selects the latest stable release.
