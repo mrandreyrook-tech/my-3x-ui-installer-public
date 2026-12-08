@@ -6,8 +6,8 @@ source "$ROOT_DIR/lib/common.sh"
 ensure_logging
 require_root
 if ! command -v fail2ban-client >/dev/null 2>&1; then
-  apt-get update
-  apt-get install -y fail2ban
+  apt_get update
+  apt_get install -y fail2ban
 fi
 backup_file /etc/fail2ban/jail.d/sshd.local
 cat > /etc/fail2ban/jail.d/sshd.local <<'EOF'
