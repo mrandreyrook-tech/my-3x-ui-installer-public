@@ -217,14 +217,14 @@ begin_auto_update_guard() {
   local units=(apt-daily.timer apt-daily-upgrade.timer unattended-upgrades.service apt-daily.service apt-daily-upgrade.service)
   AUTO_UPDATE_GUARD_ACTIVE=1
   for unit in "${units[@]}"; do
-    if systemctl is-active --quiet "$unit"; then AUTO_UPDATE_WAS_ACTIVE+=("$unit"); fi
+    if [[ "$unit" == *.timer ]] && systemctl is-active --quiet "$unit"; then
+      AUTO_UPDATE_WAS_ACTIVE+=("$unit")
+      systemctl stop "$unit" >/dev/null || die "Не удалось остановить таймер $unit."
+    fi
     if systemctl cat "$unit" >/dev/null 2>&1; then
       systemctl mask --runtime "$unit" >/dev/null || die "Не удалось временно заблокировать запуск $unit."
       AUTO_UPDATE_MASKED_UNITS+=("$unit")
     fi
-  done
-  for unit in "${AUTO_UPDATE_WAS_ACTIVE[@]}"; do
-    systemctl stop "$unit" >/dev/null 2>&1 || die "Не удалось остановить фоновую задачу $unit."
   done
   log INFO "Автоматические обновления временно заблокированы на время установки."
 }
@@ -448,6 +448,7 @@ grep -Fq "Port set successfully: $PANEL_PORT" <<< "$PANEL_SETTING_OUTPUT" || die
 # Upstream normalizes base path to /path/
 PANEL_SETTING_OUTPUT="$("$XUI_BIN" setting -webBasePath "/$PANEL_BASE_PATH/" 2>&1)" || die "Не удалось задать base path панели."
 grep -Fq "Base URI path set successfully" <<< "$PANEL_SETTING_OUTPUT" || die "3x-ui не подтвердила base path."
+PANEL_PASS_DISPLAY="$PANEL_PASS"
 unset PANEL_PASS
 
 # Preserve existing subscription settings: only initialize missing keys.
@@ -595,7 +596,8 @@ printf '%s\n' '                 ПАНЕЛЬ УПРАВЛЕНИЯ 3x-ui'
 printf '%s\n' '============================================================'
 printf 'АДРЕС ПАНЕЛИ: %s\n' "$PANEL_URL"
 printf 'ЛОГИН: %s\n' "$PANEL_USER"
-printf 'ПАРОЛЬ: %s\n' "$PANEL_PASS"
+printf 'ПАРОЛЬ: %s\n' "$PANEL_PASS_DISPLAY"
+unset PANEL_PASS_DISPLAY
 printf '%s\n' '============================================================'
 printf '\n'
 
