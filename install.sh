@@ -277,6 +277,7 @@ Options:
   --list              List available modules.
   --check             Validate configuration, required files and Bash syntax.
   --test-mode         Run installation without DNS validation and certificate issuance.
+  --skip-cert         Run normal installation but skip Let's Encrypt certificate issuance.
   --profile public    Interactive public installation profile.
   --module NAME       Run one module directly (requires root).
 
@@ -291,6 +292,7 @@ list_modules() {
 }
 
 TEST_MODE=0
+SKIP_CERT=0
 CHECK_ONLY=0
 MODULE_NAME=""
 MODULE_ARGS=()
@@ -300,6 +302,7 @@ while (($#)); do
     --list) list_modules; exit 0 ;;
     --check) CHECK_ONLY=1; shift ;;
     --test-mode) TEST_MODE=1; shift ;;
+    --skip-cert) SKIP_CERT=1; shift ;;
     --module)
       [[ $# -ge 2 && -n "$2" ]] || { usage >&2; exit 2; }
       MODULE_NAME="$2"
@@ -444,7 +447,7 @@ if ! command -v x-ui >/dev/null 2>&1; then
     XUI_PASSWORD="$PANEL_PASS" \
     XUI_PANEL_PORT="$PANEL_PORT" \
     XUI_WEB_BASE_PATH="$PANEL_BASE_PATH" \
-    XUI_SSL_MODE="$([[ "$TEST_MODE" -eq 1 ]] && printf none || printf domain)" \
+    XUI_SSL_MODE="$([[ "$TEST_MODE" -eq 1 || "$SKIP_CERT" -eq 1 ]] && printf none || printf domain)" \
     XUI_DOMAIN="$DOMAIN" \
     XUI_ACME_HTTP_PORT=80 \
     bash <(curl -fsSL https://raw.githubusercontent.com/MHSanaei/3x-ui/main/install.sh)
@@ -556,8 +559,12 @@ systemctl is-active --quiet x-ui || die "Панель 3x-ui не запусти�
 # After restoring the intended x-ui.db in the panel, review and run port-sync.sh.
 log "UFW установлен, но политика firewall не менялась и служба не включалась. После восстановления базы запусти port-sync.sh."
 
-if [[ "$TEST_MODE" -eq 1 ]]; then
-  log WARN "TEST MODE: upstream Let's Encrypt issuance skipped; Nginx TLS decoy will be omitted."
+if [[ "$TEST_MODE" -eq 1 || "$SKIP_CERT" -eq 1 ]]; then
+  if [[ "$TEST_MODE" -eq 1 ]]; then
+    log WARN "TEST MODE: upstream Let's Encrypt issuance skipped; Nginx TLS decoy will be omitted."
+  else
+    log WARN "SKIP CERT MODE: Let's Encrypt issuance skipped; panel and site will use HTTP until a certificate is installed."
+  fi
 else
   CERT="/root/cert/$DOMAIN/fullchain.pem"
   KEY="/root/cert/$DOMAIN/privkey.pem"
@@ -573,7 +580,7 @@ fi
 # Select a separate demo site for the owner profile; keep public VideoVault unchanged.
 NGINX_ARGS=()
 [[ "$PROFILE" == owner ]] && NGINX_ARGS+=(--owner)
-[[ "$TEST_MODE" -eq 1 ]] && NGINX_ARGS+=(--test-mode)
+[[ "$TEST_MODE" -eq 1 || "$SKIP_CERT" -eq 1 ]] && NGINX_ARGS+=(--test-mode)
 bash "$ROOT_DIR/modules/nginx.sh" "${NGINX_ARGS[@]}"
 
 # Cron is explicitly pinned to Moscow time; do not rely on system cron's timezone behavior.
@@ -640,7 +647,7 @@ printf '%s\n' 'Также разреши входящий TCP/443 в firewall п
 printf '%s\n' 'После этого сайт-заглушка будет использоваться как REALITY destination.'
 printf '%s\n' '============================================================'
 
-if [[ "$TEST_MODE" -eq 1 ]]; then
+if [[ "$TEST_MODE" -eq 1 || "$SKIP_CERT" -eq 1 ]]; then
   PANEL_URL="http://$DOMAIN:$PANEL_PORT/$PANEL_BASE_PATH/"
 else
   PANEL_URL="https://$DOMAIN:$PANEL_PORT/$PANEL_BASE_PATH/"
