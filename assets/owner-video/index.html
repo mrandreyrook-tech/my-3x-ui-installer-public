@@ -36,7 +36,7 @@ const photos=[
 {url:'photo-1519501025264-65ba15a82390',cat:'city',title:'Большой город не спит',channel:'City Stories',views:'302 тыс. просмотров',time:'21:05'},
 {url:'photo-1519389950473-47ba0277781c',cat:'tech',title:'Рабочее пространство будущего',channel:'Digital Life',views:'44 тыс. просмотров',time:'11:37'},
 {url:'photo-1464822759023-fed622ff2c3b',cat:'nature',title:'Выше облаков',channel:'Wild Planet',views:'187 тыс. просмотров',time:'14:02'},
-{url:'photo-149478-?x',cat:'travel',title:'Маршрут выходного дня',channel:'Travel Lab',views:'67 тыс. просмотров',time:'13:19'},
+{url:'photo-1500534623283-312aade485b7',cat:'travel',title:'Маршрут выходного дня',channel:'Travel Lab',views:'67 тыс. просмотров',time:'13:19'},
 {url:'photo-1519608487953-e999c86e7455',cat:'city',title:'Архитектура и свет',channel:'Urban View',views:'112 тыс. просмотров',time:'08:44'},
 {url:'photo-1485827404703-89b55fcc595e',cat:'tech',title:'Технологии рядом с нами',channel:'Tech Inside',views:'73 тыс. просмотров',time:'10:12'}
 ];
@@ -45,7 +45,7 @@ const imageUrl=id=>'https://images.unsplash.com/'+id+'?auto=format&fit=crop&w=90
 const grid=document.getElementById('grid'),extra=document.getElementById('extra'),search=document.getElementById('search');let filter='all',query='';
 function card(item,index){return '<article class="card" data-cat="'+item.cat+'" data-title="'+item.title.toLowerCase()+'"><div class="thumb"><img data-photo="'+index+'" src="'+imageUrl(item.url)+'" alt="" loading="lazy"><span class="views">'+item.views+'</span><span class="duration">'+item.time+'</span></div><div class="meta"><div class="channel">'+item.channel.split(' ').map(x=>x[0]).join('').slice(0,2)+'</div><div class="info"><h3>'+item.title+'</h3><p>'+item.channel+' · демонстрационный ролик</p><span class="tag">▶ СМОТРЕТЬ</span></div></div></article>'}
 grid.innerHTML=photos.map(card).join('');
-extra.innerHTML=extraPhotos.map((p,i)=>card({url:p,cat:['travel','nature','city','tech'][i],title:['Места, которые удивляют','Зелёный мир','Ритм мегаполиса','Будущее уже здесь'][i],channel:'ROOK подборка',views:'Новая подборка',time:'精选'},i+photos.length)).join('');
+extra.innerHTML=extraPhotos.map((p,i)=>card({url:p,cat:['travel','nature','city','tech'][i],title:['Места, которые удивляют','Зелёный мир','Ритм мегаполиса','Будущее уже здесь'][i],channel:'ROOK подборка',views:'Новая подборка',time:'08:16'},i+photos.length)).join('');
 document.getElementById('year').textContent=new Date().getFullYear();
 function apply(){document.querySelectorAll('.card').forEach(el=>{const okCat=filter==='all'||el.dataset.cat===filter;const okText=!query||el.dataset.title.includes(query);el.hidden=!(okCat&&okText)})}
 document.querySelectorAll('.filter').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('.filter').forEach(x=>x.classList.toggle('active',x===b));filter=b.dataset.filter;apply()}));
