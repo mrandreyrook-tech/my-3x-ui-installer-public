@@ -210,7 +210,7 @@ if [[ -n "$SSH_KEY_VALUE" ]]; then
   backup_file /root/.ssh/authorized_keys
   touch /root/.ssh/authorized_keys
   chmod 600 /root/.ssh/authorized_keys
-  grep -Fqx "$SSH_KEY_VALUE" /root/.ssh/authorized_keys || printf '%s\\n' "$SSH_KEY_VALUE" >> /root/.ssh/authorized_keys
+  grep -Fqx "$SSH_KEY_VALUE" /root/.ssh/authorized_keys || printf '%s\n' "$SSH_KEY_VALUE" >> /root/.ssh/authorized_keys
   log "Публичный SSH-ключ добавлен в /root/.ssh/authorized_keys."
 # Enable key authentication first. Keep current root-login policy until the user
 # confirms a successful key login in a second SSH session. Treat both SSH changes
