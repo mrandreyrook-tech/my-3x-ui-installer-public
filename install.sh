@@ -30,6 +30,13 @@ fi
 if [[ "$PROFILE" != owner && "$PROFILE" != public ]]; then
   die "Неизвестный профиль: $PROFILE. Допустимые значения: public, owner."
 fi
+if [[ -n "$PROFILE" ]]; then
+  require_root
+  if systemctl is-active --quiet unattended-upgrades.service || pgrep -f "[u]nattended-upgrade" >/dev/null 2>&1; then
+    printf '%s\n' "[ERROR] Обнаружено выполняющееся unattended-upgrades. Установка остановлена без внесения изменений. Дождись завершения обновлений и запусти установщик повторно." >&2
+    exit 1
+  fi
+fi
 if [[ "$PROFILE" == public ]]; then
   read -r -p "Добавить SSH public key? [y/N] " SSH_CHOICE
   if [[ "$SSH_CHOICE" =~ ^[Yy]$ ]]; then
@@ -190,10 +197,6 @@ if [[ "$CHECK_ONLY" -eq 1 ]]; then
 fi
 
 require_root
-if systemctl is-active --quiet unattended-upgrades.service || pgrep -f "[u]nattended-upgrade" >/dev/null 2>&1; then
-  printf '%s\n' "[ERROR] Обнаружено выполняющееся unattended-upgrades. Установка остановлена без внесения изменений. Дождись завершения обновлений и запусти установщик повторно." >&2
-  exit 1
-fi
 init_logging
 check_config || die "Configuration check failed."
 
