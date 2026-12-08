@@ -50,7 +50,7 @@ bash /root/port-sync.sh
 `--test-mode` пропускает DNS-проверку и выпуск сертификата, но всё равно изменяет систему. Это не dry-run:
 
 ```bash
-source ./run-install.sh --profile public --test-mode
+source ./run-install.sh --test-mode
 ```
 
 ## Важно
