@@ -26,19 +26,11 @@ init_logging() {
   chmod 600 "$CURRENT_LOG_FILE"
   export CURRENT_LOG_FILE
 
-  COMMAND_TIMING_LOG="$LOG_DIR/command-timing-$(date '+%Y%m%d-%H%M%S').tsv"
-  : > "$COMMAND_TIMING_LOG"
-  chmod 600 "$COMMAND_TIMING_LOG"
-  printf '%s\t%s\t%s\t%s\n' 'start_time' 'duration_us' 'exit_code' 'command_token' > "$COMMAND_TIMING_LOG"
-  export COMMAND_TIMING_LOG
-  export BASH_ENV="$ROOT_DIR/lib/command_timing.sh"
-  # Load the DEBUG trap in this installer process; child Bash scripts inherit it
-  # through BASH_ENV and append to the same protected timing file.
-  source "$BASH_ENV"
+  # Do not inherit shell hooks that could instrument child Bash processes.
+  unset BASH_ENV COMMAND_TIMING_LOG
 
   exec > >(tee -a "$CURRENT_LOG_FILE") 2>&1
   log INFO "Protected logging enabled."
-  log INFO "Per-command timing log: $COMMAND_TIMING_LOG"
 }
 
 ensure_logging() {
