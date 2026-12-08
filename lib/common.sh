@@ -60,6 +60,47 @@ backup_file() {
   log INFO "Backed up $source_path to $destination"
 }
 
+wait_for_apt_locks() {
+  local timeout="${APT_LOCK_TIMEOUT:-600}"
+  local elapsed=0
+  local lock
+  local locks=(
+    /var/lib/dpkg/lock-frontend
+    /var/lib/dpkg/lock
+    /var/lib/apt/lists/lock
+    /var/cache/apt/archives/lock
+  )
+
+  if ! command -v fuser >/dev/null 2>&1; then
+    log WARN "fuser is unavailable; apt-get's native lock timeout will be used."
+    return 0
+  fi
+
+  while :; do
+    local busy=0
+    for lock in "${locks[@]}"; do
+      if [[ -e "$lock" ]] && fuser "$lock" >/dev/null 2>&1; then
+        busy=1
+        break
+      fi
+    done
+    [[ "$busy" -eq 1 ]] || return 0
+    if (( elapsed >= timeout )); then
+      die "Package manager is still busy after ${timeout}s. No package process was stopped; retry later."
+    fi
+    if (( elapsed == 0 )); then
+      log WARN "Another apt/dpkg process is running. Waiting up to ${timeout}s for package-manager locks..."
+    fi
+    sleep 5
+    elapsed=$((elapsed + 5))
+  done
+}
+
+apt_get() {
+  wait_for_apt_locks
+  command apt-get -o DPkg::Lock::Timeout="${APT_LOCK_TIMEOUT:-600}" "$@"
+}
+
 require_root() {
   [[ "${EUID:-$(id -u)}" -eq 0 ]] || die "Run this installer as root."
 }
