@@ -196,11 +196,14 @@ if [[ "$PROFILE" == public ]]; then
   read -r -s -p "Пароль панели [сгенерирован; Enter оставит его]: " input_value
   printf '\n'
   [[ -z "$input_value" ]] || PANEL_PASS="$input_value"
-elif [[ "$PROFILE" == owner && -z "$SSH_KEY_VALUE" ]]; then
-  die "Для профиля owner передай SSH-ключ через --ssh-key."
+elif [[ "$PROFILE" == owner ]]; then
+  read -r -p "Вставь полный SSH public key для root: " SSH_KEY_VALUE
+fi
+if [[ "$PROFILE" == owner ]]; then
+  grep -Eq '^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)) [A-Za-z0-9+/=]+' <<< "$SSH_KEY_VALUE" || die "Некорректный SSH public key."
+  PANEL_PASS="$(od -An -N24 -tx1 /dev/urandom | tr -d ' \\n')"
 fi
 if [[ "$PROFILE" == owner && -n "$SSH_KEY_VALUE" ]]; then
-  grep -Eq '^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)) [A-Za-z0-9+/=]+' <<< "$SSH_KEY_VALUE" || die "Некорректный SSH public key."
   log "Смена пароля root для личного профиля."
   log WARN "Задай новый пароль root. Ввод скрыт; пароль не записывается в журналы."
   passwd root || die "Не удалось изменить пароль root."
@@ -400,7 +403,6 @@ fi
 log "Профиль: $PROFILE"
 log "Параметры: панель :$PANEL_PORT/$PANEL_BASE_PATH/; подписка :$SUB_PORT$SUB_PATH; домен $DOMAIN"
 log "Логин панели: $PANEL_USER"
-log "Пароль панели: $PANEL_PASS"
 log "Проверка конфигурации пройдена. Запускаю установку без дополнительного подтверждения."
 
 # Temporary panel credentials are configured in config/settings.sh.
