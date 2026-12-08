@@ -205,6 +205,7 @@ if [[ "$PROFILE" == owner && -n "$SSH_KEY_VALUE" ]]; then
   log WARN "Задай новый пароль root. Ввод скрыт; пароль не записывается в журналы."
   passwd root || die "Не удалось изменить пароль root."
   log "Пароль root успешно изменён."
+  configure_ssh
 fi
 
 valid_port(){ [[ "$1" =~ ^[0-9]{1,5}$ ]] && (( 10#$1 >= 1 && 10#$1 <= 65535 )); }
