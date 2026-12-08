@@ -19,11 +19,16 @@ while (($#)); do
     *) break ;;
   esac
 done
-if [[ "$PROFILE" != owner && "$PROFILE" != public ]]; then
+# A normal installation without --profile is always the public profile.
+# Read-only/help/module commands keep their existing behavior and use no profile.
+if [[ -z "$PROFILE" ]]; then
   case "${1:-}" in
     --check|--help|-h|--list|--module) ;;
-    *) die "Укажи профиль: --profile public или --profile owner." ;;
+    *) PROFILE="public" ;;
   esac
+fi
+if [[ "$PROFILE" != owner && "$PROFILE" != public ]]; then
+  die "Неизвестный профиль: $PROFILE. Допустимые значения: public, owner."
 fi
 if [[ "$PROFILE" == public ]]; then
   read -r -p "Добавить SSH public key? [y/N] " SSH_CHOICE
