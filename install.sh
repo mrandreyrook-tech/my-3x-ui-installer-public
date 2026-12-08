@@ -346,16 +346,26 @@ if ! command -v x-ui >/dev/null 2>&1; then
     fi
   fi
 
-  XUI_NONINTERACTIVE=1 \
-  XUI_DB_TYPE=sqlite \
-  XUI_USERNAME="$PANEL_USER" \
-  XUI_PASSWORD="$PANEL_PASS" \
-  XUI_PANEL_PORT="$PANEL_PORT" \
-  XUI_WEB_BASE_PATH="$PANEL_BASE_PATH" \
-  XUI_SSL_MODE="$([[ "$TEST_MODE" -eq 1 ]] && printf none || printf domain)" \
-  XUI_DOMAIN="$DOMAIN" \
-  XUI_ACME_HTTP_PORT=80 \
-  bash <(curl -fsSL https://raw.githubusercontent.com/MHSanaei/3x-ui/main/install.sh)
+  # The upstream installer invokes apt-get itself. Give it the same lock timeout
+  # and wait for any package operation already running before handing off.
+  (
+    APT_CONFIG_FILE="$(mktemp)"
+    trap 'rm -f -- "$APT_CONFIG_FILE"' EXIT
+    printf '%s\\n' 'DPkg::Lock::Timeout "600";' > "$APT_CONFIG_FILE"
+    export APT_CONFIG="$APT_CONFIG_FILE"
+    wait_for_apt_locks
+
+    XUI_NONINTERACTIVE=1 \
+    XUI_DB_TYPE=sqlite \
+    XUI_USERNAME="$PANEL_USER" \
+    XUI_PASSWORD="$PANEL_PASS" \
+    XUI_PANEL_PORT="$PANEL_PORT" \
+    XUI_WEB_BASE_PATH="$PANEL_BASE_PATH" \
+    XUI_SSL_MODE="$([[ "$TEST_MODE" -eq 1 ]] && printf none || printf domain)" \
+    XUI_DOMAIN="$DOMAIN" \
+    XUI_ACME_HTTP_PORT=80 \
+    bash <(curl -fsSL https://raw.githubusercontent.com/MHSanaei/3x-ui/main/install.sh)
+  )
 
   if [[ "$NGINX_RESTART_REQUIRED" -eq 1 ]]; then
     log "Сертификат выпущен. Запускаю Nginx обратно."
