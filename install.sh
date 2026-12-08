@@ -27,7 +27,7 @@ if [[ -z "$PROFILE" ]]; then
     *) PROFILE="public" ;;
   esac
 fi
-if [[ "$PROFILE" != owner && "$PROFILE" != public ]]; then
+if [[ -n "$PROFILE" && "$PROFILE" != owner && "$PROFILE" != public ]]; then
   die "Неизвестный профиль: $PROFILE. Допустимые значения: public, owner."
 fi
 if [[ -n "$PROFILE" ]]; then
