@@ -26,8 +26,8 @@ if [[ "$PROFILE" != owner && "$PROFILE" != public ]]; then
   esac
 fi
 if [[ "$PROFILE" == public ]]; then
-  read -r -p "Добавить SSH public key? [Y/n] " SSH_CHOICE
-  if [[ ! "$SSH_CHOICE" =~ ^[Nn]$ ]]; then
+  read -r -p "Добавить SSH public key? [y/N] " SSH_CHOICE
+  if [[ "$SSH_CHOICE" =~ ^[Yy]$ ]]; then
     read -r -p "Вставь полный SSH public key: " SSH_KEY_VALUE
   fi
   read -r -p "Домен, направленный A-записью на IPv4 этого VPS: " DOMAIN
