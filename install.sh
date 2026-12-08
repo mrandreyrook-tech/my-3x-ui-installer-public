@@ -54,11 +54,127 @@ if [[ -n "$PROFILE" ]]; then
     done
   fi
 fi
+if [[ -n "$PROFILE" ]]; then
+  init_logging
+fi
+
+configure_ssh() {
+  if [[ -n "$SSH_KEY_VALUE" ]]; then
+    install -d -m 700 /root/.ssh
+    backup_file /root/.ssh/authorized_keys
+    touch /root/.ssh/authorized_keys
+    chmod 600 /root/.ssh/authorized_keys
+    grep -Fqx "$SSH_KEY_VALUE" /root/.ssh/authorized_keys || printf '%s\n' "$SSH_KEY_VALUE" >> /root/.ssh/authorized_keys
+    log "Публичный SSH-ключ добавлен в /root/.ssh/authorized_keys."
+  # Enable key authentication first. Keep current root-login policy until the user
+  # confirms a successful key login in a second SSH session. Treat both SSH changes
+  # as one transaction: any failure before the final reload restores the old file.
+  SSHD_DROPIN="/etc/ssh/sshd_config.d/00-my-3x-ui-installer.conf"
+  install -d -m 755 "$(dirname -- "$SSHD_DROPIN")"
+  SSH_TEMP="$(mktemp)"
+  SSH_DROPIN_EXISTED=0
+  if [[ -e "$SSHD_DROPIN" ]]; then
+    cp -a -- "$SSHD_DROPIN" "$SSH_TEMP"
+    SSH_DROPIN_EXISTED=1
+  fi
+  backup_file "$SSHD_DROPIN"
+  SSH_TRANSACTION_COMMITTED=0
+  SSH_DROPIN_TOUCHED=0
+  
+  # Reload the running OpenSSH daemon. If systemd's private bus is temporarily
+  # unavailable, use OpenSSH's documented SIGHUP reload after sshd -t succeeds.
+  reload_sshd() {
+    if systemctl reload ssh >/dev/null 2>&1; then
+      return 0
+    fi
+    if systemctl reload sshd >/dev/null 2>&1; then
+      return 0
+    fi
+  
+    local sshd_pid=""
+    sshd_pid="$(pgrep -xo sshd 2>/dev/null || true)"
+    [[ "$sshd_pid" =~ ^[0-9]+$ ]] || return 1
+    kill -HUP "$sshd_pid" || return 1
+    sleep 0.2
+    kill -0 "$sshd_pid" 2>/dev/null
+  }
+  
+  ssh_rollback() {
+    [[ "$SSH_TRANSACTION_COMMITTED" -eq 0 ]] || return 0
+    log WARN "SSH transaction failed; restoring the previous SSH drop-in."
+    if [[ "$SSH_DROPIN_TOUCHED" -eq 1 ]]; then
+      if [[ "$SSH_DROPIN_EXISTED" -eq 1 ]]; then
+        cp -a -- "$SSH_TEMP" "$SSHD_DROPIN" || log ERROR "Could not restore the previous SSH drop-in."
+      else
+        rm -f -- "$SSHD_DROPIN" || log ERROR "Could not remove the installer SSH drop-in."
+      fi
+      if sshd -t >/dev/null 2>&1; then
+        reload_sshd || log ERROR "Could not reload SSH after rollback."
+      else
+        log ERROR "Restored SSH configuration did not pass sshd -t; service was not reloaded."
+      fi
+    fi
+    rm -f -- "${SSH_CANDIDATE:-}" "$SSH_TEMP"
+  }
+  trap ssh_rollback EXIT
+  
+  SSH_CANDIDATE="$(mktemp "$(dirname -- "$SSHD_DROPIN")/.my-3x-ui-ssh.XXXXXX")"
+  printf '%s
+  ' 'PubkeyAuthentication yes' > "$SSH_CANDIDATE"
+  chmod 600 "$SSH_CANDIDATE"
+  mv -f -- "$SSH_CANDIDATE" "$SSHD_DROPIN"
+  SSH_DROPIN_TOUCHED=1
+  sshd -t || die "Проверка конфигурации SSH не пройдена."
+  SSH_EFFECTIVE="$(sshd -T 2>/dev/null)" || die "Не удалось прочитать эффективную конфигурацию SSH."
+  grep -qx 'pubkeyauthentication yes' <<< "$SSH_EFFECTIVE" || die "sshd не разрешает вход по ключу; root SSH не менялся."
+  grep -Eq '^permitrootlogin (yes|prohibit-password)$' <<< "$SSH_EFFECTIVE" || die "Текущая конфигурация не разрешает безопасный root-вход по ключу."
+  reload_sshd || die "Не удалось перечитать SSH с разрешённой аутентификацией по ключу."
+  
+  read -r -p "Открой вторую SSH-сессию и проверь root-вход этим ключом. После успешного входа введи y: " SSH_CONFIRM
+  [[ "$SSH_CONFIRM" =~ ^[Yy]$ ]] || die "Проверка root-входа по ключу не подтверждена; прежняя SSH-конфигурация будет восстановлена."
+  
+  SSH_CANDIDATE="$(mktemp "$(dirname -- "$SSHD_DROPIN")/.my-3x-ui-ssh.XXXXXX")"
+  cat > "$SSH_CANDIDATE" <<'EOF'
+  PubkeyAuthentication yes
+  PermitRootLogin prohibit-password
+  EOF
+  chmod 600 "$SSH_CANDIDATE"
+  mv -f -- "$SSH_CANDIDATE" "$SSHD_DROPIN"
+  sshd -t || die "Новая SSH-политика не прошла проверку; будет выполнен откат."
+  SSH_EFFECTIVE="$(sshd -T 2>/dev/null)" || die "Не удалось прочитать эффективную SSH-конфигурацию; будет выполнен откат."
+  grep -qx 'pubkeyauthentication yes' <<< "$SSH_EFFECTIVE" || die "Эффективная конфигурация не разрешает вход по ключу; будет выполнен откат."
+  grep -Eq '^permitrootlogin (prohibit-password|without-password)$' <<< "$SSH_EFFECTIVE" || die "Эффективная конфигурация всё ещё разрешает root-вход по паролю; будет выполнен откат."
+  reload_sshd || die "Не удалось перечитать безопасную SSH-политику; будет выполнен откат."
+  
+  SSH_TRANSACTION_COMMITTED=1
+  trap - EXIT
+  rm -f -- "$SSH_TEMP"
+  log "Root-вход по ключу подтверждён пользователем; вход root по паролю через SSH запрещён."
+  else
+    log WARN "SSH-ключ не задан. Настройки SSH и способ текущего входа не изменяются."
+  fi
+  
+  # Смена пароля root выполняется сразу после завершения настройки SSH,
+  # независимо от того, был ли добавлен SSH public key.
+  log "Обязательная смена пароля системной учётной записи root."
+  log WARN "Задай новый пароль root. Ввод скрыт; пароль не записывается в журналы."
+  passwd root || die "Не удалось изменить пароль root."
+  log "Пароль root успешно изменён."
+}
+
 if [[ "$PROFILE" == public ]]; then
   read -r -p "Добавить SSH public key? [y/N] " SSH_CHOICE
   if [[ "$SSH_CHOICE" =~ ^[Yy]$ ]]; then
     read -r -p "Вставь полный SSH public key: " SSH_KEY_VALUE
   fi
+  if [[ -n "$SSH_KEY_VALUE" ]]; then
+    grep -Eq '^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)) [A-Za-z0-9+/=]+' <<< "$SSH_KEY_VALUE" || die "Некорректный SSH public key."
+  fi
+  log "Смена пароля root сразу после запроса SSH-ключа."
+  log WARN "Задай новый пароль root. Ввод скрыт; пароль не записывается в журналы."
+  passwd root || die "Не удалось изменить пароль root."
+  log "Пароль root успешно изменён."
+  configure_ssh
   read -r -p "Домен, направленный A-записью на IPv4 этого VPS: " DOMAIN
   [[ "$DOMAIN" =~ ^([A-Za-z0-9-]+\.)+[A-Za-z]{2,}$ ]] || die "Некорректный домен."
   PANEL_USER="u$(od -An -N6 -tx1 /dev/urandom | tr -d ' \\n')"
@@ -89,7 +205,7 @@ if [[ "$PROFILE" == public ]]; then
 elif [[ "$PROFILE" == owner && -z "$SSH_KEY_VALUE" ]]; then
   die "Для профиля owner передай SSH-ключ через --ssh-key."
 fi
-if [[ -n "$SSH_KEY_VALUE" ]]; then
+if [[ "$PROFILE" == owner && -n "$SSH_KEY_VALUE" ]]; then
   grep -Eq '^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)) [A-Za-z0-9+/=]+' <<< "$SSH_KEY_VALUE" || die "Некорректный SSH public key."
 fi
 
@@ -214,7 +330,6 @@ if [[ "$CHECK_ONLY" -eq 1 ]]; then
 fi
 
 require_root
-init_logging
 check_config || die "Configuration check failed."
 
 AUTO_UPDATE_GUARD_ACTIVE=0
@@ -281,109 +396,6 @@ backup_file /etc/timezone
 timedatectl set-timezone "$TIMEZONE"
 systemctl enable --now chrony
 systemctl enable --now fail2ban
-
-if [[ -n "$SSH_KEY_VALUE" ]]; then
-  install -d -m 700 /root/.ssh
-  backup_file /root/.ssh/authorized_keys
-  touch /root/.ssh/authorized_keys
-  chmod 600 /root/.ssh/authorized_keys
-  grep -Fqx "$SSH_KEY_VALUE" /root/.ssh/authorized_keys || printf '%s\n' "$SSH_KEY_VALUE" >> /root/.ssh/authorized_keys
-  log "Публичный SSH-ключ добавлен в /root/.ssh/authorized_keys."
-# Enable key authentication first. Keep current root-login policy until the user
-# confirms a successful key login in a second SSH session. Treat both SSH changes
-# as one transaction: any failure before the final reload restores the old file.
-SSHD_DROPIN="/etc/ssh/sshd_config.d/00-my-3x-ui-installer.conf"
-install -d -m 755 "$(dirname -- "$SSHD_DROPIN")"
-SSH_TEMP="$(mktemp)"
-SSH_DROPIN_EXISTED=0
-if [[ -e "$SSHD_DROPIN" ]]; then
-  cp -a -- "$SSHD_DROPIN" "$SSH_TEMP"
-  SSH_DROPIN_EXISTED=1
-fi
-backup_file "$SSHD_DROPIN"
-SSH_TRANSACTION_COMMITTED=0
-SSH_DROPIN_TOUCHED=0
-
-# Reload the running OpenSSH daemon. If systemd's private bus is temporarily
-# unavailable, use OpenSSH's documented SIGHUP reload after sshd -t succeeds.
-reload_sshd() {
-  if systemctl reload ssh >/dev/null 2>&1; then
-    return 0
-  fi
-  if systemctl reload sshd >/dev/null 2>&1; then
-    return 0
-  fi
-
-  local sshd_pid=""
-  sshd_pid="$(pgrep -xo sshd 2>/dev/null || true)"
-  [[ "$sshd_pid" =~ ^[0-9]+$ ]] || return 1
-  kill -HUP "$sshd_pid" || return 1
-  sleep 0.2
-  kill -0 "$sshd_pid" 2>/dev/null
-}
-
-ssh_rollback() {
-  [[ "$SSH_TRANSACTION_COMMITTED" -eq 0 ]] || return 0
-  log WARN "SSH transaction failed; restoring the previous SSH drop-in."
-  if [[ "$SSH_DROPIN_TOUCHED" -eq 1 ]]; then
-    if [[ "$SSH_DROPIN_EXISTED" -eq 1 ]]; then
-      cp -a -- "$SSH_TEMP" "$SSHD_DROPIN" || log ERROR "Could not restore the previous SSH drop-in."
-    else
-      rm -f -- "$SSHD_DROPIN" || log ERROR "Could not remove the installer SSH drop-in."
-    fi
-    if sshd -t >/dev/null 2>&1; then
-      reload_sshd || log ERROR "Could not reload SSH after rollback."
-    else
-      log ERROR "Restored SSH configuration did not pass sshd -t; service was not reloaded."
-    fi
-  fi
-  rm -f -- "${SSH_CANDIDATE:-}" "$SSH_TEMP"
-  restore_auto_updates
-}
-trap ssh_rollback EXIT
-
-SSH_CANDIDATE="$(mktemp "$(dirname -- "$SSHD_DROPIN")/.my-3x-ui-ssh.XXXXXX")"
-printf '%s
-' 'PubkeyAuthentication yes' > "$SSH_CANDIDATE"
-chmod 600 "$SSH_CANDIDATE"
-mv -f -- "$SSH_CANDIDATE" "$SSHD_DROPIN"
-SSH_DROPIN_TOUCHED=1
-sshd -t || die "Проверка конфигурации SSH не пройдена."
-SSH_EFFECTIVE="$(sshd -T 2>/dev/null)" || die "Не удалось прочитать эффективную конфигурацию SSH."
-grep -qx 'pubkeyauthentication yes' <<< "$SSH_EFFECTIVE" || die "sshd не разрешает вход по ключу; root SSH не менялся."
-grep -Eq '^permitrootlogin (yes|prohibit-password)$' <<< "$SSH_EFFECTIVE" || die "Текущая конфигурация не разрешает безопасный root-вход по ключу."
-reload_sshd || die "Не удалось перечитать SSH с разрешённой аутентификацией по ключу."
-
-read -r -p "Открой вторую SSH-сессию и проверь root-вход этим ключом. После успешного входа введи y: " SSH_CONFIRM
-[[ "$SSH_CONFIRM" =~ ^[Yy]$ ]] || die "Проверка root-входа по ключу не подтверждена; прежняя SSH-конфигурация будет восстановлена."
-
-SSH_CANDIDATE="$(mktemp "$(dirname -- "$SSHD_DROPIN")/.my-3x-ui-ssh.XXXXXX")"
-cat > "$SSH_CANDIDATE" <<'EOF'
-PubkeyAuthentication yes
-PermitRootLogin prohibit-password
-EOF
-chmod 600 "$SSH_CANDIDATE"
-mv -f -- "$SSH_CANDIDATE" "$SSHD_DROPIN"
-sshd -t || die "Новая SSH-политика не прошла проверку; будет выполнен откат."
-SSH_EFFECTIVE="$(sshd -T 2>/dev/null)" || die "Не удалось прочитать эффективную SSH-конфигурацию; будет выполнен откат."
-grep -qx 'pubkeyauthentication yes' <<< "$SSH_EFFECTIVE" || die "Эффективная конфигурация не разрешает вход по ключу; будет выполнен откат."
-grep -Eq '^permitrootlogin (prohibit-password|without-password)$' <<< "$SSH_EFFECTIVE" || die "Эффективная конфигурация всё ещё разрешает root-вход по паролю; будет выполнен откат."
-reload_sshd || die "Не удалось перечитать безопасную SSH-политику; будет выполнен откат."
-
-SSH_TRANSACTION_COMMITTED=1
-trap restore_auto_updates EXIT
-rm -f -- "$SSH_TEMP"
-log "Root-вход по ключу подтверждён пользователем; вход root по паролю через SSH запрещён."
-else
-  log WARN "SSH-ключ не задан. Настройки SSH и способ текущего входа не изменяются."
-fi
-
-# Смена пароля root выполняется сразу после завершения настройки SSH,
-# независимо от того, был ли добавлен SSH public key.
-log "Обязательная смена пароля системной учётной записи root."
-log WARN "Задай новый пароль root. Ввод скрыт; пароль не записывается в журналы."
-passwd root || die "Не удалось изменить пароль root."
-log "Пароль root успешно изменён."
 
 # The official upstream installer with no version argument selects the latest stable release.
 # Do not pass dev-latest: that is a rolling development build.
