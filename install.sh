@@ -204,8 +204,8 @@ log "Проверка конфигурации пройдена. Запуска�
 
 log "Обновление Ubuntu и установка базовых пакетов."
 export DEBIAN_FRONTEND=noninteractive
-apt-get update
-apt-get install -y curl ca-certificates gnupg lsb-release jq sqlite3 ufw fail2ban htop chrony dnsutils openssl
+apt_get update
+apt_get install -y curl ca-certificates gnupg lsb-release jq sqlite3 ufw fail2ban htop chrony dnsutils openssl
 
 # Configure Google TCP BBR with fq queueing in its dedicated module.
 bash "$ROOT_DIR/modules/bbr.sh"
