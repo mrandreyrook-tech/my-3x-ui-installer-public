@@ -47,7 +47,7 @@ if [[ -n "$PROFILE" ]]; then
   if command -v fuser >/dev/null 2>&1; then
     for lock_file in /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock /var/lib/apt/lists/lock /var/cache/apt/archives/lock; do
       if fuser "$lock_file" >/dev/null 2>&1; then
-        printf '[ERROR] APT/dpkg lock занят: %s. Установка остановлена без внесения изменений.\\n' "$lock_file" >&2
+        printf '[ERROR] APT/dpkg lock занят: %s. Установка остановлена без внесения изменений.\n' "$lock_file" >&2
         fuser -v "$lock_file" >&2 || true
         exit 1
       fi
