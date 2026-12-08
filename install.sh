@@ -419,7 +419,7 @@ if ! command -v x-ui >/dev/null 2>&1; then
   # The upstream domain-certificate flow uses acme.sh --standalone on port 80.
   # Temporarily stop an already-running Nginx so HTTP-01 can bind that port.
   # Restore Nginx even if the upstream installer exits with an error or is interrupted.
-  if [[ "$TEST_MODE" -eq 0 ]]; then
+  if [[ "$TEST_MODE" -eq 0 && "$SKIP_CERT" -eq 0 ]]; then
     if ss -H -ltn 'sport = :80' | grep -q .; then
       systemctl is-active --quiet nginx || die "Порт 80 занят, но Nginx не активен. Освободи порт 80 перед выпуском сертификата; установщик не будет останавливать неизвестный процесс."
       NGINX_RESTART_REQUIRED=1
@@ -625,26 +625,33 @@ trap - EXIT
 
 printf '\n'
 printf '%s\n' '============================================================'
-printf '%s\n' '       НАСТРОЙКА VLESS REALITY ДЛЯ РАБОТЫ ЗАГЛУШКИ'
-printf '%s\n' '============================================================'
-printf '%s\n' 'После установки открой панель 3x-ui и создай inbound:'
-printf '%s\n' '  Protocol: VLESS'
-printf '%s\n' '  Port: 443 (если свободен)'
-printf '%s\n' '  Network: TCP (RAW)'
-printf '%s\n' '  Security: REALITY'
-printf '%s\n' '  Destination (dest): 127.0.0.1:8443'
-printf '  Server Name (SNI): %s\n' "$DOMAIN"
-printf '%s\n' '  uTLS: chrome'
-printf '%s\n' '  SpiderX: /'
-printf '%s\n' 'Сгенерируй REALITY key pair и Short ID средствами 3x-ui.'
-printf '%s\n' 'Для клиента используй созданный UUID, public key, Short ID и SNI.'
-printf '%s\n' 'Если включён Flow xtls-rprx-vision, укажи такой же Flow в клиенте.'
-printf '%s\n' 'Сохрани inbound. Затем проверь firewall:'
-printf '%s\n' '  bash /root/port-sync.sh --check'
-printf '%s\n' '  bash /root/port-sync.sh'
-printf '%s\n' 'Подтверди добавление TCP/443, если план корректен.'
-printf '%s\n' 'Также разреши входящий TCP/443 в firewall панели управления VPS.'
-printf '%s\n' 'После этого сайт-заглушка будет использоваться как REALITY destination.'
+if [[ "$SKIP_CERT" -eq 1 ]]; then
+  printf '%s\n' 'СЕРТИФИКАТ LET\'S ENCRYPT НЕ ВЫПУЩЕН'
+  printf '%s\n' 'Панель и сайт сейчас доступны только по HTTP.'
+  printf '%s\n' 'Локальный TLS decoy на 127.0.0.1:8443 не создан.'
+  printf '%s\n' 'Пока не создавай VLESS REALITY inbound с destination 127.0.0.1:8443.'
+  printf '%s\n' 'После снятия лимита нужно отдельно выпустить сертификат и включить TLS decoy.'
+else
+  printf '%s\n' '       НАСТРОЙКА VLESS REALITY ДЛЯ РАБОТЫ ЗАГЛУШКИ'
+  printf '%s\n' 'После установки открой панель 3x-ui и создай inbound:'
+  printf '%s\n' '  Protocol: VLESS'
+  printf '%s\n' '  Port: 443 (если порт свободен)'
+  printf '%s\n' '  Network: TCP (RAW)'
+  printf '%s\n' '  Security: REALITY'
+  printf '%s\n' '  Destination (dest): 127.0.0.1:8443'
+  printf '  Server Name (SNI): %s\n' "$DOMAIN"
+  printf '%s\n' '  uTLS: chrome'
+  printf '%s\n' '  SpiderX: /'
+  printf '%s\n' 'Сгенерируй REALITY key pair и Short ID средствами 3x-ui.'
+  printf '%s\n' 'Для клиента используй созданный UUID, public key, Short ID и SNI.'
+  printf '%s\n' 'Если включён Flow xtls-rprx-vision, укажи такой же Flow в клиенте.'
+  printf '%s\n' 'Сохрани inbound. Затем проверь firewall:'
+  printf '%s\n' '  bash /root/port-sync.sh --check'
+  printf '%s\n' '  bash /root/port-sync.sh'
+  printf '%s\n' 'Подтверди добавление TCP/443, если план корректен.'
+  printf '%s\n' 'Также разреши входящий TCP/443 в firewall панели управления VPS.'
+  printf '%s\n' 'После этого сайт-заглушка будет использоваться как REALITY destination.'
+fi
 printf '%s\n' '============================================================'
 
 if [[ "$TEST_MODE" -eq 1 || "$SKIP_CERT" -eq 1 ]]; then
