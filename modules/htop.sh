@@ -5,5 +5,5 @@ ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$ROOT_DIR/lib/common.sh"
 ensure_logging
 require_root
-apt-get update
-apt-get install -y htop
+apt_get update
+apt_get install -y htop
