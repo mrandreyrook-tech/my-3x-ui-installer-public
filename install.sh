@@ -15,10 +15,16 @@ while (($#)); do
   case "$1" in
     --profile) [[ $# -ge 2 ]] || die "--profile requires owner or public"; PROFILE="$2"; shift 2 ;;
     --ssh-key) [[ $# -ge 2 ]] || die "--ssh-key requires a public key"; SSH_KEY_VALUE="$2"; shift 2 ;;
+    --check|--help|-h|--list|--module) break ;;
     *) break ;;
   esac
 done
-[[ "$PROFILE" == owner || "$PROFILE" == public ]] || die "Укажи профиль: --profile public или --profile owner."
+if [[ "$PROFILE" != owner && "$PROFILE" != public ]]; then
+  case "${1:-}" in
+    --check|--help|-h|--list|--module) ;;
+    *) die "Укажи профиль: --profile public или --profile owner." ;;
+  esac
+fi
 if [[ "$PROFILE" == public ]]; then
   read -r -p "Добавить SSH public key? [Y/n] " SSH_CHOICE
   if [[ ! "$SSH_CHOICE" =~ ^[Nn]$ ]]; then
@@ -41,7 +47,7 @@ if [[ "$PROFILE" == public ]]; then
     if ! ss -H -ltnu | awk '{print $4}' | grep -Eq "[:.]${candidate}$"; then SUB_PORT="$candidate"; break; fi
   done
   [[ -n "$PANEL_PORT" && -n "$SUB_PORT" ]] || die "Не удалось подобрать свободные порты."
-elif [[ -z "$SSH_KEY_VALUE" ]]; then
+elif [[ "$PROFILE" == owner && -z "$SSH_KEY_VALUE" ]]; then
   die "Для профиля owner передай SSH-ключ через --ssh-key."
 fi
 if [[ -n "$SSH_KEY_VALUE" ]]; then
