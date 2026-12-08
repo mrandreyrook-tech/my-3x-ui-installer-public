@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#090b10">
+<meta name="robots" content="noindex,nofollow">
+<title>ROOK — видеохостинг</title>
+<style>
+:root{color-scheme:dark;--bg:#090b10;--panel:#11151d;--line:#ffffff14;--muted:#9ba3b2;--accent:#ff3d57;font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:#f6f7fa}
+*{box-sizing:border-box}body{margin:0;min-width:320px;background:linear-gradient(180deg,#121722 0,#090b10 520px)}a{color:inherit;text-decoration:none}button,input{font:inherit}.shell{max-width:1440px;margin:auto;padding:0 38px}.header{height:72px;display:flex;align-items:center;gap:34px;border-bottom:1px solid var(--line)}.brand{font-size:23px;font-weight:900;letter-spacing:-1.3px}.brand i{font-style:normal;color:var(--accent)}.nav{display:flex;gap:25px;color:#c3c8d2;font-size:13px}.nav a:first-child{color:#fff}.search{margin-left:auto;width:min(310px,28vw);height:38px;border:1px solid var(--line);border-radius:8px;background:#ffffff08;padding:0 12px;color:#fff;outline:none}.avatar{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:linear-gradient(135deg,#ff6476,#8147a8);font-size:12px;font-weight:800}.hero{padding:42px 0 34px;display:grid;grid-template-columns:1.15fr .85fr;gap:34px;align-items:center}.kicker{font-size:10px;letter-spacing:2px;color:#ff7788;font-weight:800}.hero h1{font-size:clamp(38px,5vw,66px);line-height:.98;letter-spacing:-3px;margin:15px 0}.hero p{max-width:550px;color:#aab1bf;font-size:14px;line-height:1.7}.hero-art{height:260px;position:relative;border-radius:16px;overflow:hidden;background:#182233}.hero-art img{width:100%;height:100%;object-fit:cover;filter:brightness(.7);transition:opacity 1s}.hero-art:after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#090b1077,transparent 70%),linear-gradient(0deg,#090b10aa,transparent 60%)}.hero-caption{position:absolute;z-index:2;left:22px;bottom:20px;font-size:12px;font-weight:800;letter-spacing:1px}.play{display:inline-grid;place-items:center;width:42px;height:42px;margin-right:10px;border-radius:50%;background:var(--accent);vertical-align:middle}.section{padding:20px 0 48px}.section-head{display:flex;align-items:end;justify-content:space-between;margin-bottom:19px}.section h2{font-size:23px;letter-spacing:-.7px;margin:0}.section-head span{font-size:11px;color:var(--muted)}.filters{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:20px}.filter{border:1px solid var(--line);border-radius:20px;padding:8px 14px;background:#ffffff08;color:#c3c8d2;font-size:11px}.filter.active{background:#fff;color:#111;border-color:#fff}.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:25px 17px}.card{min-width:0}.thumb{position:relative;aspect-ratio:16/9;overflow:hidden;border-radius:10px;background:#202735}.thumb img{width:100%;height:100%;object-fit:cover;display:block;transition:opacity .8s,transform .5s}.card:hover .thumb img{transform:scale(1.045)}.duration{position:absolute;right:8px;bottom:8px;padding:4px 6px;border-radius:4px;background:#05070bcf;font-size:10px}.views{position:absolute;left:9px;top:9px;padding:4px 6px;border-radius:4px;background:#05070bbd;font-size:9px;color:#f5f5f5}.meta{display:flex;gap:10px;padding-top:11px}.channel{flex:0 0 31px;height:31px;border-radius:50%;display:grid;place-items:center;background:linear-gradient(135deg,#536b91,#b44d70);font-size:10px;font-weight:800}.info{min-width:0}.info h3{font-size:13px;line-height:1.4;margin:0 0 5px;font-weight:700}.info p{margin:0;color:#8f98a8;font-size:10px;line-height:1.6}.tag{display:inline-block;margin-top:7px;color:#ff8291;font-size:9px;font-weight:700;letter-spacing:.6px}.footer{border-top:1px solid var(--line);padding:22px 0 30px;color:#747d8c;font-size:10px;display:flex;justify-content:space-between;gap:15px}.notice{color:#8e97a6}
+@media(max-width:980px){.shell{padding:0 24px}.grid{grid-template-columns:repeat(3,minmax(0,1fr))}.hero{grid-template-columns:1fr .8fr}.hero-art{height:220px}}
+@media(max-width:680px){.shell{padding:0 15px}.header{height:62px;gap:14px}.nav{display:none}.search{width:auto;flex:1}.hero{display:flex;flex-direction:column;align-items:stretch;padding:30px 0 22px;gap:20px}.hero h1{font-size:43px}.hero-art{height:190px}.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 12px}.section h2{font-size:20px}.section-head span{font-size:9px}.info h3{font-size:11px}.info p{font-size:9px}.footer{flex-direction:column}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="shell">
+<header class="header"><a class="brand" href="#">ROOK<i>.</i></a><nav class="nav"><a href="#feed">Главная</a><a href="#feed">Видео</a><a href="#collections">Подборки</a></nav><input class="search" id="search" type="search" placeholder="Поиск видео"><div class="avatar">R</div></header>
+<main>
+<section class="hero"><div><div class="kicker">ТВОЯ ЛЕНТА · СЕГОДНЯ</div><h1>Смотри то,<br>что вдохновляет.</h1><p>Новые истории, красивые места, технологии и идеи — собраны в одной ленте. Превью обновляются автоматически.</p></div><div class="hero-art"><img id="heroImage" src="https://images.unsplash.com/photo-1470770841072-f978cf4d019e?auto=format&fit=crop&w=1400&q=85" alt=""><div class="hero-caption"><span class="play">▶</span>ИСТОРИИ БЕЗ ГРАНИЦ</div></div></section>
+<section class="section" id="feed"><div class="section-head"><h2>Рекомендуем посмотреть</h2><span>Подборка для тебя</span></div><div class="filters"><button class="filter active" data-filter="all">Все</button><button class="filter" data-filter="travel">Путешествия</button><button class="filter" data-filter="nature">Природа</button><button class="filter" data-filter="tech">Технологии</button><button class="filter" data-filter="city">Города</button></div><div class="grid" id="grid"></div></section>
+<section class="section" id="collections"><div class="section-head"><h2>Популярные подборки</h2><span>Обновление превью каждые 8 секунд</span></div><div class="grid" id="extra"></div></section>
+</main>
+<footer class="footer"><strong class="brand">ROOK<i>.</i></strong><span class="notice">Демонстрационная страница видеохостинга. Воспроизведение видео и загрузка контента не подключены.</span><span>© <span id="year"></span></span></footer>
+</div>
+<script>
+(()=>{'use strict';
+const photos=[
+{url:'photo-1500530855697-b586d89ba3ee',cat:'travel',title:'Дорога к горизонту',channel:'Travel Lab',views:'128 тыс. просмотров',time:'18:42'},
+{url:'photo-1470770841072-f978cf4d019e',cat:'nature',title:'Тишина горного озера',channel:'Wild Planet',views:'86 тыс. просмотров',time:'12:08'},
+{url:'photo-1519608487953-e999c86e7455',cat:'city',title:'Ночной город с высоты',channel:'Urban View',views:'214 тыс. просмотров',time:'24:16'},
+{url:'photo-1518770660439-4636190af475',cat:'tech',title:'Как устроены современные гаджеты',channel:'Tech Inside',views:'59 тыс. просмотров',time:'09:51'},
+{url:'photo-1500534623283-312aade485b7',cat:'travel',title:'Побережье, которое стоит увидеть',channel:'Around Us',views:'173 тыс. просмотров',time:'16:30'},
+{url:'photo-1470252649378-9c29740c9fa8',cat:'nature',title:'Утро начинается здесь',channel:'Slow Moments',views:'91 тыс. просмотров',time:'07:24'},
+{url:'photo-1519501025264-65ba15a82390',cat:'city',title:'Большой город не спит',channel:'City Stories',views:'302 тыс. просмотров',time:'21:05'},
+{url:'photo-1519389950473-47ba0277781c',cat:'tech',title:'Рабочее пространство будущего',channel:'Digital Life',views:'44 тыс. просмотров',time:'11:37'},
+{url:'photo-1464822759023-fed622ff2c3b',cat:'nature',title:'Выше облаков',channel:'Wild Planet',views:'187 тыс. просмотров',time:'14:02'},
+{url:'photo-149478-?x',cat:'travel',title:'Маршрут выходного дня',channel:'Travel Lab',views:'67 тыс. просмотров',time:'13:19'},
+{url:'photo-1519608487953-e999c86e7455',cat:'city',title:'Архитектура и свет',channel:'Urban View',views:'112 тыс. просмотров',time:'08:44'},
+{url:'photo-1485827404703-89b55fcc595e',cat:'tech',title:'Технологии рядом с нами',channel:'Tech Inside',views:'73 тыс. просмотров',time:'10:12'}
+];
+const extraPhotos=['photo-1501785888041-af3ef285b470','photo-1441974231531-c6227db76b6e','photo-1519608487953-e999c86e7455','photo-1518770660439-4636190af475'];
+const imageUrl=id=>'https://images.unsplash.com/'+id+'?auto=format&fit=crop&w=900&q=82';
+const grid=document.getElementById('grid'),extra=document.getElementById('extra'),search=document.getElementById('search');let filter='all',query='';
+function card(item,index){return '<article class="card" data-cat="'+item.cat+'" data-title="'+item.title.toLowerCase()+'"><div class="thumb"><img data-photo="'+index+'" src="'+imageUrl(item.url)+'" alt="" loading="lazy"><span class="views">'+item.views+'</span><span class="duration">'+item.time+'</span></div><div class="meta"><div class="channel">'+item.channel.split(' ').map(x=>x[0]).join('').slice(0,2)+'</div><div class="info"><h3>'+item.title+'</h3><p>'+item.channel+' · демонстрационный ролик</p><span class="tag">▶ СМОТРЕТЬ</span></div></div></article>'}
+grid.innerHTML=photos.map(card).join('');
+extra.innerHTML=extraPhotos.map((p,i)=>card({url:p,cat:['travel','nature','city','tech'][i],title:['Места, которые удивляют','Зелёный мир','Ритм мегаполиса','Будущее уже здесь'][i],channel:'ROOK подборка',views:'Новая подборка',time:'精选'},i+photos.length)).join('');
+document.getElementById('year').textContent=new Date().getFullYear();
+function apply(){document.querySelectorAll('.card').forEach(el=>{const okCat=filter==='all'||el.dataset.cat===filter;const okText=!query||el.dataset.title.includes(query);el.hidden=!(okCat&&okText)})}
+document.querySelectorAll('.filter').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('.filter').forEach(x=>x.classList.toggle('active',x===b));filter=b.dataset.filter;apply()}));
+search.addEventListener('input',()=>{query=search.value.trim().toLowerCase();apply()});
+let offset=0;setInterval(()=>{offset=(offset+1)%photos.length;document.querySelectorAll('img[data-photo]').forEach(img=>{const n=Number(img.dataset.photo),item=photos[(n+offset)%photos.length];img.style.opacity='0';setTimeout(()=>{img.src=imageUrl(item.url);img.style.opacity='1'},450)}) ;const hero=document.getElementById('heroImage');hero.style.opacity='0';setTimeout(()=>{hero.src=imageUrl(photos[(offset+2)%photos.length].url);hero.style.opacity='1'},500)},8000);
+})();
+</script>
+</body>
+</html>
