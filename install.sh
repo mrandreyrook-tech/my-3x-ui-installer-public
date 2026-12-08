@@ -433,43 +433,43 @@ restore_nginx_after_acme() {
   fi
   restore_auto_updates
 }
-if ! command -v x-ui >/dev/null 2>&1; then
-  log "Установка последней стабильной версии 3x-ui официальным установщиком upstream."
 
-  # The upstream domain-certificate flow uses acme.sh --standalone on port 80.
-  # Temporarily stop an already-running Nginx so HTTP-01 can bind that port.
-  # Restore Nginx even if the upstream installer exits with an error or is interrupted.
-  if [[ "$TEST_MODE" -eq 0 && "$SKIP_CERT" -eq 0 ]]; then
+# Both the upstream Let's Encrypt flow and the ZeroSSL flow use standalone
+# HTTP-01 on TCP/80. This must also run when 3x-ui is already installed.
+if [[ "$TEST_MODE" -eq 0 && "$SKIP_CERT" -eq 0 ]]; then
+  if ss -H -ltn 'sport = :80' | grep -q .; then
+    systemctl is-active --quiet nginx || die "Порт 80 занят, но Nginx не активен. Освободи порт 80 перед выпуском сертификата; установщик не будет останавливать неизвестный процесс."
+    NGINX_RESTART_REQUIRED=1
+    trap restore_nginx_after_acme EXIT
+    log WARN "Временно останавливаю Nginx, чтобы освободить порт 80 для ACME HTTP-01."
+    systemctl stop nginx || die "Не удалось временно остановить Nginx."
     if ss -H -ltn 'sport = :80' | grep -q .; then
-      systemctl is-active --quiet nginx || die "Порт 80 занят, но Nginx не активен. Освободи порт 80 перед выпуском сертификата; установщик не будет останавливать неизвестный процесс."
-      NGINX_RESTART_REQUIRED=1
-      trap restore_nginx_after_acme EXIT
-      log WARN "Временно останавливаю Nginx, чтобы освободить порт 80 для ACME HTTP-01."
-      systemctl stop nginx || die "Не удалось временно остановить Nginx."
-      if ss -H -ltn 'sport = :80' | grep -q .; then
-        die "Порт 80 остался занят после остановки Nginx. Сертификат не запрашивался; проверь слушающие процессы."
-      fi
+      die "Порт 80 остался занят после остановки Nginx. Сертификат не запрашивался; проверь слушающие процессы."
     fi
   fi
+fi
+
+if ! command -v x-ui >/dev/null 2>&1; then
+  log "Установка последней стабильной версии 3x-ui официальным установщиком upstream."
 
   # The upstream installer invokes apt-get itself. Give it the same lock timeout
   # and wait for any package operation already running before handing off.
   (
     APT_CONFIG_FILE="$(mktemp)"
     trap 'rm -f -- "$APT_CONFIG_FILE"' EXIT
-    printf '%s\n' 'DPkg::Lock::Timeout "600";' > "$APT_CONFIG_FILE"
+    printf '%s\\n' 'DPkg::Lock::Timeout "600";' > "$APT_CONFIG_FILE"
     export APT_CONFIG="$APT_CONFIG_FILE"
     wait_for_apt_locks
 
-    XUI_NONINTERACTIVE=1 \
-    XUI_DB_TYPE=sqlite \
-    XUI_USERNAME="$PANEL_USER" \
-    XUI_PASSWORD="$PANEL_PASS" \
-    XUI_PANEL_PORT="$PANEL_PORT" \
-    XUI_WEB_BASE_PATH="$PANEL_BASE_PATH" \
-    XUI_SSL_MODE="$([[ "$TEST_MODE" -eq 1 || "$SKIP_CERT" -eq 1 || "$ZEROSSL_MODE" -eq 1 ]] && printf none || printf domain)" \
-    XUI_DOMAIN="$DOMAIN" \
-    XUI_ACME_HTTP_PORT=80 \
+    XUI_NONINTERACTIVE=1 \\
+    XUI_DB_TYPE=sqlite \\
+    XUI_USERNAME="$PANEL_USER" \\
+    XUI_PASSWORD="$PANEL_PASS" \\
+    XUI_PANEL_PORT="$PANEL_PORT" \\
+    XUI_WEB_BASE_PATH="$PANEL_BASE_PATH" \\
+    XUI_SSL_MODE="$([[ "$TEST_MODE" -eq 1 || "$SKIP_CERT" -eq 1 || "$ZEROSSL_MODE" -eq 1 ]] && printf none || printf domain)" \\
+    XUI_DOMAIN="$DOMAIN" \\
+    XUI_ACME_HTTP_PORT=80 \\
     bash <(curl -fsSL https://raw.githubusercontent.com/MHSanaei/3x-ui/main/install.sh)
   )
 
@@ -483,6 +483,7 @@ else
   XUI_PREEXISTING=1
   log "3x-ui уже установлен — повторная установка пропущена."
 fi
+
 command -v x-ui >/dev/null 2>&1 || die "Установщик 3x-ui не создал команду x-ui."
 XUI_BIN="/usr/local/x-ui/x-ui"
 [[ -x "$XUI_BIN" ]] || die "Не найден бинарный файл CLI 3x-ui: $XUI_BIN"
