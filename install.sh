@@ -626,7 +626,7 @@ trap - EXIT
 printf '\n'
 printf '%s\n' '============================================================'
 if [[ "$SKIP_CERT" -eq 1 ]]; then
-  printf '%s\n' 'СЕРТИФИКАТ LET\'S ENCRYPT НЕ ВЫПУЩЕН'
+  printf '%s\n' "СЕРТИФИКАТ LET'S ENCRYPT НЕ ВЫПУЩЕН"
   printf '%s\n' 'Панель и сайт сейчас доступны только по HTTP.'
   printf '%s\n' 'Локальный TLS decoy на 127.0.0.1:8443 не создан.'
   printf '%s\n' 'Пока не создавай VLESS REALITY inbound с destination 127.0.0.1:8443.'
