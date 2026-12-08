@@ -9,16 +9,31 @@ ensure_logging
 require_root
 
 TEST_MODE=0
-[[ "${1:-}" == "--test-mode" ]] && TEST_MODE=1
+OWNER_SITE=0
+for arg in "$@"; do
+  case "$arg" in
+    --test-mode) TEST_MODE=1 ;;
+    --owner) OWNER_SITE=1 ;;
+    *) die "Неизвестный аргумент для nginx.sh: $arg" ;;
+  esac
+done
 
-PAGE_SOURCE="$ROOT_DIR/assets/videovault/index.html"
+if [[ "$OWNER_SITE" -eq 1 ]]; then
+  PAGE_SOURCE="$ROOT_DIR/assets/owner-video/index.html"
+  PAGE_MARKER="ROOK"
+  SITE_NAME="ROOK"
+else
+  PAGE_SOURCE="$ROOT_DIR/assets/videovault/index.html"
+  PAGE_MARKER="VideoVault"
+  SITE_NAME="VideoVault"
+fi
 WEB_ROOT="/var/www/html"
 DEFAULT_SITE="/etc/nginx/sites-available/default"
 REALITY_SITE="/etc/nginx/sites-available/reality-decoy"
 CERT="/root/cert/$DOMAIN/fullchain.pem"
 KEY="/root/cert/$DOMAIN/privkey.pem"
 
-[[ -s "$PAGE_SOURCE" ]] || die "Не найдена страница VideoVault: $PAGE_SOURCE"
+[[ -s "$PAGE_SOURCE" ]] || die "Не найдена страница сайта $SITE_NAME: $PAGE_SOURCE"
 apt_get update
 apt_get install -y nginx
 
@@ -82,8 +97,8 @@ systemctl enable --now nginx
 systemctl reload nginx
 systemctl is-active --quiet nginx || die "Nginx не запущен."
 VIDEO_PAGE="$(curl -fsS -H "Host: $DOMAIN" http://127.0.0.1/)" || die "Не удалось получить страницу VideoVault через Nginx."
-grep -Fq "VideoVault" <<< "$VIDEO_PAGE" || die "Nginx отдаёт страницу, но маркер VideoVault не найден."
-log INFO "VideoVault установлен: http://$DOMAIN/"
+grep -Fq "$PAGE_MARKER" <<< "$VIDEO_PAGE" || die "Nginx отдаёт страницу, но маркер $PAGE_MARKER не найден."
+log INFO "$SITE_NAME установлен: http://$DOMAIN/"
 if [[ "$TEST_MODE" -eq 0 ]]; then
   log INFO "Локальный TLS decoy Nginx слушает $NGINX_REALITY_LISTEN."
 else
