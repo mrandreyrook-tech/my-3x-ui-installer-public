@@ -457,19 +457,19 @@ if ! command -v x-ui >/dev/null 2>&1; then
   (
     APT_CONFIG_FILE="$(mktemp)"
     trap 'rm -f -- "$APT_CONFIG_FILE"' EXIT
-    printf '%s\\n' 'DPkg::Lock::Timeout "600";' > "$APT_CONFIG_FILE"
+    printf '%s\n' 'DPkg::Lock::Timeout "600";' > "$APT_CONFIG_FILE"
     export APT_CONFIG="$APT_CONFIG_FILE"
     wait_for_apt_locks
 
-    XUI_NONINTERACTIVE=1 \\
-    XUI_DB_TYPE=sqlite \\
-    XUI_USERNAME="$PANEL_USER" \\
-    XUI_PASSWORD="$PANEL_PASS" \\
-    XUI_PANEL_PORT="$PANEL_PORT" \\
-    XUI_WEB_BASE_PATH="$PANEL_BASE_PATH" \\
-    XUI_SSL_MODE="$([[ "$TEST_MODE" -eq 1 || "$SKIP_CERT" -eq 1 || "$ZEROSSL_MODE" -eq 1 ]] && printf none || printf domain)" \\
-    XUI_DOMAIN="$DOMAIN" \\
-    XUI_ACME_HTTP_PORT=80 \\
+    XUI_NONINTERACTIVE=1 \
+    XUI_DB_TYPE=sqlite \
+    XUI_USERNAME="$PANEL_USER" \
+    XUI_PASSWORD="$PANEL_PASS" \
+    XUI_PANEL_PORT="$PANEL_PORT" \
+    XUI_WEB_BASE_PATH="$PANEL_BASE_PATH" \
+    XUI_SSL_MODE="$([[ "$TEST_MODE" -eq 1 || "$SKIP_CERT" -eq 1 || "$ZEROSSL_MODE" -eq 1 ]] && printf none || printf domain)" \
+    XUI_DOMAIN="$DOMAIN" \
+    XUI_ACME_HTTP_PORT=80 \
     bash <(curl -fsSL https://raw.githubusercontent.com/MHSanaei/3x-ui/main/install.sh)
   )
 
