@@ -605,24 +605,8 @@ log "Команда для запуска: $PORT_SYNC_COMMAND"
 log "Установка завершена."
 restore_auto_updates
 trap - EXIT
-if [[ "$TEST_MODE" -eq 1 ]]; then
-  PANEL_URL="http://$DOMAIN:$PANEL_PORT/$PANEL_BASE_PATH/"
-else
-  PANEL_URL="https://$DOMAIN:$PANEL_PORT/$PANEL_BASE_PATH/"
-fi
-log "Адрес панели 3x-ui: $PANEL_URL"
-log "Подписка: порт $DB_SUB_PORT, URI $DB_SUB_PATH, enabled=$DB_SUB_ENABLE."
-log "Root-вход по SSH-паролю отключён только после проверки входа по ключу."
 
 printf '\n'
-printf '%s\n' '============================================================'
-printf '%s\n' '                 ПАНЕЛЬ УПРАВЛЕНИЯ 3x-ui'
-printf '%s\n' '============================================================'
-printf 'АДРЕС ПАНЕЛИ: %s\n' "$PANEL_URL"
-printf 'ЛОГИН: %s\n' "$PANEL_USER"
-printf 'ПАРОЛЬ: %s\n' "$PANEL_PASS_DISPLAY"
-unset PANEL_PASS_DISPLAY
-printf '%s\n' '============================================================'
 printf '%s\n' '============================================================'
 printf '%s\n' '       НАСТРОЙКА VLESS REALITY ДЛЯ РАБОТЫ ЗАГЛУШКИ'
 printf '%s\n' '============================================================'
@@ -645,6 +629,18 @@ printf '%s\n' 'Подтверди добавление TCP/443, если пла�
 printf '%s\n' 'Также разреши входящий TCP/443 в firewall панели управления VPS.'
 printf '%s\n' 'После этого сайт-заглушка будет использоваться как REALITY destination.'
 printf '%s\n' '============================================================'
-printf '\n'
-printf '\n'
 
+if [[ "$TEST_MODE" -eq 1 ]]; then
+  PANEL_URL="http://$DOMAIN:$PANEL_PORT/$PANEL_BASE_PATH/"
+else
+  PANEL_URL="https://$DOMAIN:$PANEL_PORT/$PANEL_BASE_PATH/"
+fi
+printf '\n'
+printf '%s\n' '============================================================'
+printf '%s\n' '                 НАСТРОЙКИ ПАНЕЛИ 3x-ui'
+printf '%s\n' '============================================================'
+printf 'АДРЕС ПАНЕЛИ: %s\n' "$PANEL_URL"
+printf 'ЛОГИН: %s\n' "$PANEL_USER"
+printf 'ПАРОЛЬ: %s\n' "$PANEL_PASS_DISPLAY"
+printf '%s\n' '============================================================'
+unset PANEL_PASS_DISPLAY
