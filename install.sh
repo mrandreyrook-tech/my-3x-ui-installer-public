@@ -52,6 +52,16 @@ if [[ "$PROFILE" == public ]]; then
     if ! ss -H -ltnu | awk '{print $4}' | grep -Eq "[:.]${candidate}$"; then SUB_PORT="$candidate"; break; fi
   done
   [[ -n "$PANEL_PORT" && -n "$SUB_PORT" ]] || die "Не удалось подобрать свободные порты."
+  read -r -p "Web Base Path [/$PANEL_BASE_PATH/]: " input_value
+  [[ -z "$input_value" ]] || PANEL_BASE_PATH="${input_value#/}"
+  PANEL_BASE_PATH="${PANEL_BASE_PATH%/}"
+  read -r -p "Порт панели [$PANEL_PORT]: " input_value
+  [[ -z "$input_value" ]] || PANEL_PORT="$input_value"
+  read -r -p "Логин панели [$PANEL_USER]: " input_value
+  [[ -z "$input_value" ]] || PANEL_USER="$input_value"
+  read -r -s -p "Пароль панели [сгенерирован; Enter оставит его]: " input_value
+  printf '\n'
+  [[ -z "$input_value" ]] || PANEL_PASS="$input_value"
 elif [[ "$PROFILE" == owner && -z "$SSH_KEY_VALUE" ]]; then
   die "Для профиля owner передай SSH-ключ через --ssh-key."
 fi
@@ -97,7 +107,6 @@ check_config(){
   check test -s "$ROOT_DIR/assets/videovault/index.html"
   CHECK_DESCRIPTION="3x-ui subscription theme page exists"
   check test -s "$SUBSCRIPTION_THEME_FILE"
-  CHECK_DESCRIPTION="command timing helper exists"
   CHECK_DESCRIPTION="port-sync.sh exists"
   check test -r "$ROOT_DIR/port-sync.sh"
   CHECK_DESCRIPTION="domain is valid"
@@ -181,8 +190,46 @@ if [[ "$CHECK_ONLY" -eq 1 ]]; then
 fi
 
 require_root
+if systemctl is-active --quiet unattended-upgrades.service || pgrep -x unattended-upgrade >/dev/null 2>&1; then
+  printf '%s\n' "[ERROR] Обнаружено выполняющееся unattended-upgrades. Установка остановлена без внесения изменений. Дождись завершения обновлений и запусти установщик повторно." >&2
+  exit 1
+fi
 init_logging
 check_config || die "Configuration check failed."
+
+AUTO_UPDATE_GUARD_ACTIVE=0
+AUTO_UPDATE_MASKED_UNITS=()
+AUTO_UPDATE_WAS_ACTIVE=()
+restore_auto_updates() {
+  [[ "$AUTO_UPDATE_GUARD_ACTIVE" -eq 1 ]] || return 0
+  log INFO "Восстанавливаю исходное состояние автоматических обновлений Ubuntu."
+  local unit
+  for unit in "${AUTO_UPDATE_MASKED_UNITS[@]}"; do
+    systemctl unmask --runtime "$unit" >/dev/null 2>&1 || log WARN "Не удалось снять временную блокировку $unit."
+  done
+  for unit in "${AUTO_UPDATE_WAS_ACTIVE[@]}"; do
+    systemctl start "$unit" >/dev/null 2>&1 || log WARN "Не удалось восстановить активное состояние $unit."
+  done
+  AUTO_UPDATE_GUARD_ACTIVE=0
+}
+begin_auto_update_guard() {
+  local unit
+  local units=(apt-daily.timer apt-daily-upgrade.timer unattended-upgrades.service apt-daily.service apt-daily-upgrade.service)
+  AUTO_UPDATE_GUARD_ACTIVE=1
+  for unit in "${units[@]}"; do
+    if systemctl is-active --quiet "$unit"; then AUTO_UPDATE_WAS_ACTIVE+=("$unit"); fi
+    if systemctl cat "$unit" >/dev/null 2>&1; then
+      systemctl mask --runtime "$unit" >/dev/null || die "Не удалось временно заблокировать запуск $unit."
+      AUTO_UPDATE_MASKED_UNITS+=("$unit")
+    fi
+  done
+  for unit in "${AUTO_UPDATE_WAS_ACTIVE[@]}"; do
+    systemctl stop "$unit" >/dev/null 2>&1 || die "Не удалось остановить фоновую задачу $unit."
+  done
+  log INFO "Автоматические обновления временно заблокированы на время установки."
+}
+trap restore_auto_updates EXIT
+begin_auto_update_guard
 
 if [[ "$TEST_MODE" -eq 0 ]]; then
   SERVER_IP="$(curl -4fsS --max-time 10 https://api.ipify.org || true)"
@@ -271,6 +318,7 @@ ssh_rollback() {
     fi
   fi
   rm -f -- "${SSH_CANDIDATE:-}" "$SSH_TEMP"
+  restore_auto_updates
 }
 trap ssh_rollback EXIT
 
@@ -308,7 +356,7 @@ grep -Eq '^permitrootlogin (prohibit-password|without-password)$' <<< "$SSH_EFFE
 reload_sshd || die "Не удалось перечитать безопасную SSH-политику; будет выполнен откат."
 
 SSH_TRANSACTION_COMMITTED=1
-trap - EXIT
+trap restore_auto_updates EXIT
 rm -f -- "$SSH_TEMP"
 log "Root-вход по ключу подтверждён пользователем; вход root по паролю через SSH запрещён."
 else
@@ -325,6 +373,7 @@ restore_nginx_after_acme() {
     systemctl start nginx || log ERROR "Не удалось автоматически запустить Nginx. Запусти его вручную: systemctl start nginx"
     NGINX_RESTART_REQUIRED=0
   fi
+  restore_auto_updates
 }
 if ! command -v x-ui >/dev/null 2>&1; then
   log "Установка последней стабильной версии 3x-ui официальным установщиком upstream."
@@ -370,7 +419,7 @@ if ! command -v x-ui >/dev/null 2>&1; then
     log "Сертификат выпущен. Запускаю Nginx обратно."
     systemctl start nginx
     NGINX_RESTART_REQUIRED=0
-    trap - EXIT
+    trap restore_auto_updates EXIT
   fi
 else
   XUI_PREEXISTING=1
@@ -417,6 +466,7 @@ restart_xui_after_db_update() {
     log WARN "Запускаю x-ui после прерывания обновления настроек базы."
     systemctl start x-ui || log ERROR "Не удалось запустить x-ui после прерывания обновления базы."
   fi
+  restore_auto_updates
 }
 trap restart_xui_after_db_update EXIT
 
@@ -460,7 +510,7 @@ log "Настройки подписки сохранены: порт $DB_SUB_PO
 systemctl start x-ui || die "Не удалось запустить x-ui после обновления базы."
 DB_SERVICE_STOPPED=0
 systemctl is-active --quiet x-ui || die "Панель 3x-ui не запустилась после обновления базы."
-trap - EXIT
+trap restore_auto_updates EXIT
 log "Существующие настройки подписки не перезаписывались. Внешний subURI оставлен без изменений."
 
 systemctl restart x-ui
@@ -528,6 +578,8 @@ log "Скрипт синхронизации портов установлен: 
 log "Команда для запуска: $PORT_SYNC_COMMAND"
 
 log "Установка завершена."
+restore_auto_updates
+trap - EXIT
 if [[ "$TEST_MODE" -eq 1 ]]; then
   PANEL_URL="http://$DOMAIN:$PANEL_PORT/$PANEL_BASE_PATH/"
 else
@@ -542,6 +594,8 @@ printf '%s\n' '============================================================'
 printf '%s\n' '                 ПАНЕЛЬ УПРАВЛЕНИЯ 3x-ui'
 printf '%s\n' '============================================================'
 printf 'АДРЕС ПАНЕЛИ: %s\n' "$PANEL_URL"
+printf 'ЛОГИН: %s\n' "$PANEL_USER"
+printf 'ПАРОЛЬ: %s\n' "$PANEL_PASS"
 printf '%s\n' '============================================================'
 printf '\n'
 
