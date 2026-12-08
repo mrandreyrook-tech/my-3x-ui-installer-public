@@ -32,9 +32,26 @@ if [[ "$PROFILE" != owner && "$PROFILE" != public ]]; then
 fi
 if [[ -n "$PROFILE" ]]; then
   require_root
-  if systemctl is-active --quiet unattended-upgrades.service || pgrep -f "[u]nattended-upgrade" >/dev/null 2>&1; then
-    printf '%s\n' "[ERROR] Обнаружено выполняющееся unattended-upgrades. Установка остановлена без внесения изменений. Дождись завершения обновлений и запусти установщик повторно." >&2
+  # unattended-upgrades.service may only run the shutdown inhibitor
+  # (unattended-upgrade-shutdown --wait-for-signal). That helper is not an
+  # active package upgrade, so detect real package-manager processes instead.
+  UPDATE_PROCESSES="$(ps -eo pid=,comm=,args= | awk '
+    $2 == "apt-get" || $2 == "apt" || $2 == "dpkg" || $2 == "dpkg-deb" ||
+    $0 ~ /apt\.systemd\.daily/ ||
+    $0 ~ /\/usr\/bin\/unattended-upgrade([[:space:]]|$)/ { print }
+  ')"
+  if [[ -n "$UPDATE_PROCESSES" ]]; then
+    printf '%s\n' "[ERROR] Обнаружен выполняющийся процесс обновления пакетов. Установка остановлена без внесения изменений:" "$UPDATE_PROCESSES" >&2
     exit 1
+  fi
+  if command -v fuser >/dev/null 2>&1; then
+    for lock_file in /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock /var/lib/apt/lists/lock /var/cache/apt/archives/lock; do
+      if fuser "$lock_file" >/dev/null 2>&1; then
+        printf '[ERROR] APT/dpkg lock занят: %s. Установка остановлена без внесения изменений.\\n' "$lock_file" >&2
+        fuser -v "$lock_file" >&2 || true
+        exit 1
+      fi
+    done
   fi
 fi
 if [[ "$PROFILE" == public ]]; then
