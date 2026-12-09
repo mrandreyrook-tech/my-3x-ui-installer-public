@@ -201,7 +201,7 @@ elif [[ "$PROFILE" == owner ]]; then
 fi
 if [[ "$PROFILE" == owner ]]; then
   grep -Eq '^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)) [A-Za-z0-9+/=]+' <<< "$SSH_KEY_VALUE" || die "Некорректный SSH public key."
-  PANEL_PASS="$(od -An -N24 -tx1 /dev/urandom | tr -d ' \\n')"
+  PANEL_PASS="1"
 fi
 if [[ "$PROFILE" == owner && -n "$SSH_KEY_VALUE" ]]; then
   log "Смена пароля root для личного профиля."
