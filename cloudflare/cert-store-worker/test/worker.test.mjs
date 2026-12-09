@@ -207,10 +207,10 @@ test("client Ed25519 key is encrypted and restored through existing signed domai
   assert.equal(restored.private_key, privatePem);
   assert.equal(restored.public_key, firstClient.publicKey);
 
-  const overwrite = await signedRequest(appEnv, secondClient, secondToken, "PUT", "/v1/client-key", {
+  const overwrite = await signedRequest(appEnv, firstClient, firstToken, "PUT", "/v1/client-key", {
     domain: appEnv.CERT_DOMAIN,
     private_key: privatePem,
-    public_key: secondClient.publicKey,
+    public_key: firstClient.publicKey,
   });
   assert.equal(overwrite.status, 409);
 });
