@@ -345,6 +345,14 @@ if [[ "$ZEROSSL_MODE" -eq 1 && ( "$SKIP_CERT" -eq 1 || "$TEST_MODE" -eq 1 ) ]]; 
   die "--zerossl нельзя использовать вместе с --skip-cert или --test-mode."
 fi
 
+# Fail closed: test mode is always certificate-free, even if future code paths
+# accidentally check only SKIP_CERT. Production ACME and certificate-store
+# restore/upload remain disabled by the TEST_MODE guards below.
+if [[ "$TEST_MODE" -eq 1 ]]; then
+  SKIP_CERT=1
+  log WARN "TEST MODE: production ACME issuance and certificate-store restore/upload are disabled."
+fi
+
 if [[ -n "$MODULE_NAME" ]]; then
   case "$MODULE_NAME" in
     system|ssh|security|3x-ui|bbr|nginx|cron|htop|verify) ;;
