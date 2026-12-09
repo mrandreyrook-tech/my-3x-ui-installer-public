@@ -78,14 +78,6 @@ bash /root/port-sync.sh
 
 Отдельная ветка `zerossl` выпускает сертификат через ZeroSSL ACME с помощью `acme.sh`, затем подключает его к панели 3x-ui и Nginx. Автоматическое продление настраивается через cron acme.sh; при продлении перезапускаются 3x-ui и Nginx.
 
-Для личной установки ROOK используй профиль `owner`:
-
-```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/mrandreyrook-tech/my-3x-ui-installer-public/zerossl/bootstrap.sh) --profile owner --zerossl
-```
-
-Установщик запросит твой SSH public key интерактивно, затем предложит задать пароль root и проверить вход по ключу во второй SSH-сессии. Пароль панели для личного профиля ROOK устанавливается в `1` и показывается в итоговых настройках. Это очень слабый пароль: после установки рекомендуется сразу заменить его в панели на надёжный. Логин, порт и Base Path берутся из `config/settings.sh`. Публичный профиль и страница VideoVault остаются без изменений.
-
 Перед запуском:
 
 1. Создай аккаунт на [ZeroSSL](https://app.zerossl.com/).
