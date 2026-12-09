@@ -121,7 +121,7 @@ for p,k in ((sys.argv[3],"fullchain"),(sys.argv[4],"private_key")):
  if not isinstance(v,str) or "-----BEGIN " not in v or "-----END " not in v: raise SystemExit("Incomplete PEM")
  open(p,"w").write(v if v.endswith("\n") else v+"\n")
 PY
-  CERT="$tmp/fullchain" KEY="$tmp/privkey" validate_pair || { echo "Stored certificate invalid or expired." >&2; exit 3; }
+  CERT="$tmp/fullchain" KEY="$tmp/privkey" validate_pair || { echo "Stored certificate invalid or expired; refusing automatic ACME fallback." >&2; exit 1; }
   install -m 600 "$tmp/fullchain" "$CERT"
   install -m 600 "$tmp/privkey" "$KEY"
   echo "Restored valid certificate from Filebase."
