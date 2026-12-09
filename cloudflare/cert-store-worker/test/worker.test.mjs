@@ -60,6 +60,7 @@ const env = () => {
     CERT_DOMAIN: "cert-test.example",
     AUTH_HMAC_SECRET: "test-only-hmac-secret-with-enough-entropy-123456",
     ENCRYPTION_KEY_B64: Buffer.alloc(32, 7).toString("base64"),
+    CLIENT_KEY_RECOVERY_TOKEN: "test-client-key-recovery-token-with-sufficient-entropy",
     S3_ENDPOINT: "https://s3.filebase.io",
     S3_REGION: "auto",
     S3_BUCKET: "rook-cert-backup",
@@ -77,6 +78,17 @@ async function request(appEnv, method, path, body) {
   return worker.fetch(new Request("https://worker.test" + path, {
     method,
     headers: body === undefined ? {} : { "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  }), appEnv);
+}
+
+async function recoveryRequest(appEnv, method, path, token, body) {
+  return worker.fetch(new Request("https://worker.test" + path, {
+    method,
+    headers: {
+      "x-key-recovery-token": token,
+      ...(body === undefined ? {} : { "content-type": "application/json" }),
+    },
     body: body === undefined ? undefined : JSON.stringify(body),
   }), appEnv);
 }
@@ -176,6 +188,54 @@ test("certificate is encrypted in Filebase and round-trips with a signed client"
   assert.equal(restored.domain, appEnv.CERT_DOMAIN);
   assert.equal(restored.fullchain, fullchain);
   assert.equal(restored.private_key, privateKey);
+});
+
+test("client Ed25519 key is encrypted and can be restored with the recovery token", async () => {
+  const appEnv = env();
+  const token = appEnv.CLIENT_KEY_RECOVERY_TOKEN;
+  const pair = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
+  const privateDer = Buffer.from(await crypto.subtle.exportKey("pkcs8", pair.privateKey));
+  const privatePem = "-----BEGIN PRIVATE KEY-----\\n" +
+    privateDer.toString("base64").match(/.{1,64}/g).join("\\n") +
+    "\\n-----END PRIVATE KEY-----\\n";
+  const publicKey = b64url(await crypto.subtle.exportKey("raw", pair.publicKey));
+
+  const put = await recoveryRequest(appEnv, "POST", "/v1/client-key", token, {
+    domain: appEnv.CERT_DOMAIN,
+    private_key: privatePem,
+    public_key: publicKey,
+  });
+  assert.equal(put.status, 201);
+  assert.deepEqual(await put.json(), { stored: true });
+
+  const encrypted = appEnv.S3_OBJECTS.get("client-keys/domain-v1.enc");
+  assert.ok(encrypted);
+  assert.equal(encrypted.includes(privatePem), false);
+
+  const get = await recoveryRequest(appEnv, "GET", "/v1/client-key", token);
+  assert.equal(get.status, 200);
+  const restored = await get.json();
+  assert.equal(restored.domain, appEnv.CERT_DOMAIN);
+  assert.equal(restored.private_key, privatePem);
+  assert.equal(restored.public_key, publicKey);
+});
+
+test("client key recovery rejects an invalid token and refuses overwrite", async () => {
+  const appEnv = env();
+  const denied = await recoveryRequest(appEnv, "GET", "/v1/client-key", "wrong-token-with-enough-length-000", undefined);
+  assert.equal(denied.status, 403);
+
+  const pair = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
+  const privateDer = Buffer.from(await crypto.subtle.exportKey("pkcs8", pair.privateKey));
+  const privatePem = "-----BEGIN PRIVATE KEY-----\\n" +
+    privateDer.toString("base64").match(/.{1,64}/g).join("\\n") +
+    "\\n-----END PRIVATE KEY-----\\n";
+  const publicKey = b64url(await crypto.subtle.exportKey("raw", pair.publicKey));
+  const body = { domain: appEnv.CERT_DOMAIN, private_key: privatePem, public_key: publicKey };
+  const first = await recoveryRequest(appEnv, "POST", "/v1/client-key", appEnv.CLIENT_KEY_RECOVERY_TOKEN, body);
+  const second = await recoveryRequest(appEnv, "POST", "/v1/client-key", appEnv.CLIENT_KEY_RECOVERY_TOKEN, body);
+  assert.equal(first.status, 201);
+  assert.equal(second.status, 409);
 });
 
 test("certificate endpoint rejects a tampered signature", async () => {
