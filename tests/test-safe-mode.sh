@@ -50,4 +50,16 @@ grep -Fq 'Certificate chain is not trusted by the system CA store' "$ROOT_DIR/mo
   fail "untrusted and ACME staging certificate chains must be rejected"
 pass "certificate store rejects untrusted and ACME staging chains"
 
+
+grep -Fq 'Stored certificate is invalid, expired, or untrusted; will request a new production ACME certificate.' "$ROOT_DIR/modules/cert-store.sh" &&
+grep -Fq '    exit 3' "$ROOT_DIR/modules/cert-store.sh" ||
+  fail "an invalid/staging certificate must return the ACME-fallback status instead of aborting installation"
+grep -Fq 'if [[ -n "$DOMAIN_ARG" ]]; then' "$INSTALLER" ||
+  fail "an explicit owner domain must select the personal profile"
+grep -Fq 'restart.sytes.net|rooksite.ddns.net' "$INSTALLER" ||
+  fail "only the two configured owner domains may select the personal profile"
+grep -Fq 'DOMAIN="$DOMAIN_ARG"' "$INSTALLER" ||
+  fail "the selected owner domain must override the default domain"
+pass "owner-domain shorthand selects the personal profile and invalid stored certificates fall back to ACME"
+
 printf '%s\n' "Safe test-mode checks passed."

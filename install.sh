@@ -15,6 +15,7 @@ umask 077
 
 PROFILE=""
 SSH_KEY_VALUE=""
+DOMAIN_ARG=""
 INSTALL_ARGS=()
 while (($#)); do
   case "$1" in
@@ -28,6 +29,17 @@ while (($#)); do
       PROFILE="$2"
       shift 2
       ;;
+    --domain)
+      [[ $# -ge 2 ]] || die "--domain requires a domain"
+      [[ -z "$DOMAIN_ARG" ]] || die "Домен указан более одного раза."
+      DOMAIN_ARG="$2"
+      shift 2
+      ;;
+    restart.sytes.net|rooksite.ddns.net)
+      [[ -z "$DOMAIN_ARG" ]] || die "Домен указан более одного раза."
+      DOMAIN_ARG="$1"
+      shift
+      ;;
     *)
       INSTALL_ARGS+=("$1")
       shift
@@ -35,6 +47,18 @@ while (($#)); do
   esac
 done
 set -- "${INSTALL_ARGS[@]}"
+
+# Supplying one of the owner's domains selects the private installation profile.
+# The explicit --profile owner syntax remains supported for compatibility.
+if [[ -n "$DOMAIN_ARG" ]]; then
+  case "$DOMAIN_ARG" in
+    restart.sytes.net|rooksite.ddns.net) ;;
+    *) die "Личная установка разрешена только для restart.sytes.net или rooksite.ddns.net." ;;
+  esac
+  [[ -z "$PROFILE" || "$PROFILE" == owner ]] || die "Нельзя совмещать домен личной установки с --profile public."
+  PROFILE="owner"
+  DOMAIN="$DOMAIN_ARG"
+fi
 # A normal installation without --profile is always the public profile.
 # Read-only/help/module commands keep their existing behavior and use no profile.
 if [[ -z "$PROFILE" ]]; then
@@ -297,6 +321,8 @@ Options:
   --ssh-key KEY       Pass the SSH public key (public profile only).
   --profile public    Interactive public installation profile.
   --profile owner     Personal ROOK installation profile.
+  --domain DOMAIN     Select personal installation for an allowed owner domain.
+  DOMAIN              Shorthand for --domain (restart.sytes.net or rooksite.ddns.net).
   --ssh-key KEY       Pass the SSH public key (can be placed anywhere among options).
   --module NAME       Run one module directly (requires root).
 
@@ -499,7 +525,7 @@ if [[ "$TEST_MODE" -eq 0 && "$SKIP_CERT" -eq 0 ]]; then
     else
       restore_status=$?
       if [[ "$restore_status" -eq 3 ]]; then
-        log WARN "Сертификат не восстановлен. Продолжаю обычный сценарий выпуска ACME."
+        log WARN "В Cert Store нет пригодного сертификата (отсутствует, истёк или не доверен). Перехожу к выпуску нового production-сертификата ACME."
       else
         die "Ошибка клиента Cloudflare certificate store (код $restore_status)."
       fi
