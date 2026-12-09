@@ -19,3 +19,12 @@ command -v x-ui >/dev/null 2>&1 || die "The official installer did not provide t
 XUI_VERSION="$("$XUI_BIN" -v 2>&1)" || die "Could not determine the installed 3x-ui version."
 systemctl is-active --quiet x-ui || die "3x-ui is installed, but the x-ui service is not active."
 log INFO "3x-ui is installed and active. Version: $XUI_VERSION"
+
+# Configure the upstream per-client IP Limit integration as well as the panel.
+XUI_CLI="$(command -v x-ui)"
+if [[ -x "$XUI_CLI" ]] && grep -Fq 'setup_fail2ban_for_lifecycle()' "$XUI_CLI"; then
+  log INFO "Configuring the 3x-ui IP Limit Fail2ban integration."
+  "$XUI_CLI" setup-fail2ban install || log WARN "3x-ui IP Limit setup failed; check the IP Limit Management menu."
+else
+  log WARN "This 3x-ui release does not expose the supported setup-fail2ban command; IP Limit was not enabled automatically."
+fi
