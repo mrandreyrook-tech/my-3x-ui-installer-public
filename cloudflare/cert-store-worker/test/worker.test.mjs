@@ -7,6 +7,38 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const b64url = (bytes) => Buffer.from(bytes).toString("base64url");
 
+
+class MemoryReplayNamespace {
+  constructor() { this.objects = new Map(); }
+  idFromName(name) { return name; }
+  get(id) {
+    if (!this.objects.has(id)) this.objects.set(id, new MemoryReplayGuard());
+    return this.objects.get(id);
+  }
+}
+class MemoryReplayGuard {
+  constructor() {
+    const values = new Map();
+    this.storage = {
+      transaction: async (callback) => callback({
+        get: async (key) => values.get(key),
+        put: async (key, value) => values.set(key, value),
+      }),
+    };
+  }
+  async fetch(url, init) {
+    const request = new Request(url, init);
+    const body = await request.json();
+    const accepted = await this.storage.transaction(async (txn) => {
+      const key = "nonce:" + body.nonce;
+      if (await txn.get(key) !== undefined) return false;
+      await txn.put(key, Date.now());
+      return true;
+    });
+    return new Response(accepted ? "accepted" : "replayed", { status: accepted ? 201 : 409 });
+  }
+}
+
 class MemoryBucket {
   constructor() { this.objects = new Map(); }
   async put(key, value) { this.objects.set(key, String(value)); }
@@ -24,6 +56,7 @@ const env = () => ({
   ENCRYPTION_KEY_B64: Buffer.alloc(32, 7).toString("base64"),
   CERT_BUCKET: new MemoryBucket(),
   CERT_STORE_LIMITER: { limit: async () => ({ success: true }) },
+  REPLAY_GUARD: new MemoryReplayNamespace(),
 });
 
 async function request(appEnv, method, path, body) {
@@ -160,4 +193,30 @@ test("rate limiter rejects requests when the per-IP threshold is exceeded", asyn
     public_key: "A".repeat(43),
   });
   assert.equal(response.status, 429);
+});
+
+test("the same signed request nonce is rejected on replay", async () => {
+  const appEnv = env();
+  const client = await makeClient();
+  const token = await authorize(appEnv, client);
+  const nonce = b64url(crypto.getRandomValues(new Uint8Array(16)));
+  const bodyBytes = new Uint8Array();
+  const digest = await crypto.subtle.digest("SHA-256", bodyBytes);
+  const timestamp = String(Math.floor(Date.now() / 1000));
+  const path = "/v1/certificate";
+  const message = ["GET", path, timestamp, nonce, b64url(digest)].join("\\n");
+  const signature = b64url(await crypto.subtle.sign("Ed25519", client.pair.privateKey, encoder.encode(message)));
+  const headers = {
+    authorization: "Bearer " + token,
+    "x-client-timestamp": timestamp,
+    "x-client-nonce": nonce,
+    "x-client-signature": signature,
+  };
+  const makeRequest = () => worker.fetch(new Request("https://worker.test" + path, {
+    method: "GET", headers,
+  }), appEnv);
+  const first = await makeRequest();
+  const second = await makeRequest();
+  assert.equal(first.status, 404); // Accepted once; no certificate is stored yet.
+  assert.equal(second.status, 409);
 });
