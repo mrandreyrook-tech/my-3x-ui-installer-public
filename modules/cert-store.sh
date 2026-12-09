@@ -10,7 +10,7 @@ KEY="/root/cert/$DOMAIN/privkey.pem"
 [[ "$ACTION" == restore || "$ACTION" == store ]] || { echo "Usage: cert-store.sh restore|store" >&2; exit 2; }
 [[ "$DOMAIN" =~ ^([A-Za-z0-9-]+\.)+[A-Za-z]{2,}$ ]] || { echo "Invalid domain" >&2; exit 2; }
 [[ "$CERT_STORE_URL" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?(/.*)?$ ]] || { echo "Certificate store disabled: set CERT_STORE_URL." >&2; exit 3; }
-for c in curl openssl python3 base64 sha256sum xxd; do command -v "$c" >/dev/null || { echo "Missing command: $c" >&2; exit 1; }; done
+for c in curl openssl python3 base64 sha256sum; do command -v "$c" >/dev/null || { echo "Missing command: $c" >&2; exit 1; }; done
 umask 077
 install -d -m 700 "$STATE" "/root/cert/$DOMAIN"
 CLIENT_KEY="$STATE/client-ed25519.pem"
@@ -35,7 +35,7 @@ class H(BaseHTTPRequestHandler):
  def do_GET(self):
   if self.path != "/.well-known/cert-store/" + cid:
    self.send_error(404); return
-  b=(token+"\\n").encode()
+  b=(token+"\n").encode()
   self.send_response(200); self.send_header("Content-Type","text/plain")
   self.send_header("Cache-Control","no-store"); self.send_header("Content-Length",str(len(b)))
   self.end_headers(); self.wfile.write(b)
@@ -63,10 +63,10 @@ authorize(){
 }
 signed_request(){
   local method="$1" path="$2" body="${3:-}" hash ts nonce sig
-  if [[ -n "$body" ]]; then hash="$(sha256sum "$body" | awk '{print $1}' | xxd -r -p | base64 -w0 | tr '+/' '-_' | tr -d '=')"
-  else hash="$(printf '' | sha256sum | awk '{print $1}' | xxd -r -p | base64 -w0 | tr '+/' '-_' | tr -d '=')"; fi
+  if [[ -n "$body" ]]; then hash="$(openssl dgst -sha256 -binary "$body" | base64 -w0 | tr '+/' '-_' | tr -d '=')"
+  else hash="$(printf '' | openssl dgst -sha256 -binary | base64 -w0 | tr '+/' '-_' | tr -d '=')"; fi
   ts="$(date +%s)"; nonce="$(openssl rand -hex 16)"
-  printf '%s\\n%s\\n%s\\n%s\\n%s' "$method" "$path" "$ts" "$nonce" "$hash" > "$tmp/message"
+  printf '%s\n%s\n%s\n%s\n%s' "$method" "$path" "$ts" "$nonce" "$hash" > "$tmp/message"
   openssl pkeyutl -sign -rawin -inkey "$CLIENT_KEY" -in "$tmp/message" -out "$tmp/signature"
   sig="$(b64url "$tmp/signature")"
   local args=(-fsS --max-time 30 -X "$method" -H "Authorization: Bearer $ACCESS"
@@ -93,7 +93,7 @@ if d.get("domain") != sys.argv[2]: raise SystemExit("Stored domain mismatch")
 for p,k in ((sys.argv[3],"fullchain"),(sys.argv[4],"private_key")):
  v=d.get(k)
  if not isinstance(v,str) or "-----BEGIN " not in v or "-----END " not in v: raise SystemExit("Incomplete PEM")
- open(p,"w").write(v if v.endswith("\\n") else v+"\\n")
+ open(p,"w").write(v if v.endswith("\n") else v+"\n")
 PY
   CERT="$tmp/fullchain" KEY="$tmp/privkey" validate_pair || { echo "Stored certificate invalid or expired." >&2; exit 3; }
   install -m 600 "$tmp/fullchain" "$CERT"
