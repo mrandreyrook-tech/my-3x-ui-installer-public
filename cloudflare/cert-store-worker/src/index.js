@@ -283,7 +283,7 @@ async function handleClientKey(request, env) {
     if (!object) return json({ error: "Client key not found" }, 404);
     try {
       const value = await decryptCertificate(object, env);
-      if (value?.domain !== env.CERT_DOMAIN ||
+      if (value?.domain !== tokenData.domain ||
           typeof value.private_key !== "string" ||
           typeof value.public_key !== "string") throw new Error("Invalid client key record");
       return json(value);
@@ -296,7 +296,7 @@ async function handleClientKey(request, env) {
     let body;
     try { body = JSON.parse(decoder.decode(bodyBytes)); }
     catch { return json({ error: "Invalid JSON" }, 400); }
-    if (body?.domain !== env.CERT_DOMAIN ||
+    if (body?.domain !== tokenData.domain ||
         typeof body.private_key !== "string" ||
         typeof body.public_key !== "string" ||
         body.public_key !== tokenData.public_key ||
@@ -307,7 +307,7 @@ async function handleClientKey(request, env) {
     const existing = await s3Get(env, CLIENT_KEY_OBJECT_KEY);
     if (existing) return json({ error: "Client key already exists; refusing overwrite" }, 409);
     const encrypted = await encryptCertificate({
-      domain: env.CERT_DOMAIN,
+      domain: tokenData.domain,
       private_key: body.private_key,
       public_key: body.public_key,
       stored_at: new Date().toISOString(),
