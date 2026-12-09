@@ -46,20 +46,29 @@ function memoryS3() {
     const key = decodeURIComponent(u.pathname.split("/").slice(2).join("/"));
     if (init.method === "PUT") { objects.set(key, Buffer.from(init.body).toString()); return new Response("", { status: 200 }); }
     if (init.method === "GET") return objects.has(key) ? new Response(objects.get(key), { status: 200 }) : new Response("<Error><Code>NoSuchKey</Code></Error>", { status: 404 });
-    if (init.method === "DELETE") { objects.delete(key); return new Response("", { status: 204 }); }
+    if (init.method === "DELETE") { objects.delete(key); return new Response(null, { status: 204 }); }
     return new Response("Unsupported", { status: 405 });
   };
   return { objects, fetcher };
 }
 
-const env = () => {\n  const s3 = memoryS3();\n  return ({
-  CERT_DOMAIN: "cert-test.example",
-  AUTH_HMAC_SECRET: "test-only-hmac-secret-with-enough-entropy-123456",
-  ENCRYPTION_KEY_B64: Buffer.alloc(32, 7).toString("base64"),
-  S3_ENDPOINT: "https://s3.filebase.io",\n  S3_REGION: "auto",\n  S3_BUCKET: "rook-cert-backup",\n  S3_ACCESS_KEY_ID: "test-access",\n  S3_SECRET_ACCESS_KEY: "test-secret",\n  S3_OBJECTS: s3.objects,\n  S3_FETCH: s3.fetcher,
-  CERT_STORE_LIMITER: { limit: async () => ({ success: true }) },
-  REPLAY_GUARD: new MemoryReplayNamespace(),
-});
+const env = () => {
+  const s3 = memoryS3();
+  return {
+    CERT_DOMAIN: "cert-test.example",
+    AUTH_HMAC_SECRET: "test-only-hmac-secret-with-enough-entropy-123456",
+    ENCRYPTION_KEY_B64: Buffer.alloc(32, 7).toString("base64"),
+    S3_ENDPOINT: "https://s3.filebase.io",
+    S3_REGION: "auto",
+    S3_BUCKET: "rook-cert-backup",
+    S3_ACCESS_KEY_ID: "test-access",
+    S3_SECRET_ACCESS_KEY: "test-secret",
+    S3_OBJECTS: s3.objects,
+    S3_FETCH: s3.fetcher,
+    CERT_STORE_LIMITER: { limit: async () => ({ success: true }) },
+    REPLAY_GUARD: new MemoryReplayNamespace(),
+  };
+};
 
 async function request(appEnv, method, path, body) {
   return worker.fetch(new Request("https://worker.test" + path, {
@@ -85,7 +94,7 @@ async function authorize(appEnv, client) {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (url) => {
     const id = new URL(url).pathname.split("/").pop();
-    const stored = await (appEnv.S3_OBJECTS.has("challenges/" + id) ? { json: async () => JSON.parse(appEnv.S3_OBJECTS.get("challenges/" + id)) } : null);
+    const stored = (appEnv.S3_OBJECTS.has("challenges/" + id) ? { json: async () => JSON.parse(appEnv.S3_OBJECTS.get("challenges/" + id)) } : null);
     return stored ? new Response((await stored.json()).token) : new Response("", { status: 404 });
   };
   try {
@@ -175,7 +184,7 @@ test("domain challenge is consumed after successful authorization", async () => 
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (url) => {
     const id = new URL(url).pathname.split("/").pop();
-    const stored = await (appEnv.S3_OBJECTS.has("challenges/" + id) ? { json: async () => JSON.parse(appEnv.S3_OBJECTS.get("challenges/" + id)) } : null);
+    const stored = (appEnv.S3_OBJECTS.has("challenges/" + id) ? { json: async () => JSON.parse(appEnv.S3_OBJECTS.get("challenges/" + id)) } : null);
     return stored ? new Response((await stored.json()).token) : new Response("", { status: 404 });
   };
   try {
