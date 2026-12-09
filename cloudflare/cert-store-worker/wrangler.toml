@@ -3,7 +3,7 @@ main = "src/index.js"
 compatibility_date = "2026-12-09"
 
 [vars]
-CERT_DOMAIN = "CHANGE-ME.example"
+CERT_DOMAIN = "restart.sytes.net"
 S3_ENDPOINT = "https://s3.filebase.io"
 S3_REGION = "auto"
 S3_BUCKET = "rook-cert-backup"
