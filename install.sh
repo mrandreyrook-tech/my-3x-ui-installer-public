@@ -692,7 +692,7 @@ if [[ "$TEST_MODE" -eq 0 && "$SKIP_CERT" -eq 0 && -n "$CERT_STORE_URL" ]]; then
     log WARN "Не удалось обновить резервную копию сертификата в R2; действующий сертификат на VPS сохранён."
   fi
   systemctl start nginx || die "Не удалось запустить Nginx после сохранения сертификата."
-
+fi
 
 # Cron is explicitly pinned to Moscow time; do not rely on system cron's timezone behavior.
 CRON_FILE="/etc/cron.d/my-3x-ui-xray-restart"
