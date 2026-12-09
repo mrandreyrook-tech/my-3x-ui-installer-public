@@ -19,4 +19,4 @@ XRAY_RESTART_MINUTE="0"
 NGINX_REALITY_LISTEN="127.0.0.1:8443"
 
 # Optional Cloudflare Worker URL. Leave empty to disable certificate backup/restore.
-CERT_STORE_URL="${CERT_STORE_URL:-}"
+CERT_STORE_URL="${CERT_STORE_URL:-https://my-3x-ui-cert-store.mr-andrey-rook.workers.dev}"
