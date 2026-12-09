@@ -198,8 +198,45 @@ PYSSHGET
 }
 
 validate_pair(){
-  openssl x509 -in "$CERT" -noout -checkhost "$DOMAIN" >/dev/null
-  openssl x509 -in "$CERT" -noout -checkend 0 >/dev/null
+  openssl x509 -in "$CERT" -noout -checkhost "$DOMAIN" >/dev/null || {
+    echo "Certificate hostname does not match $DOMAIN." >&2
+    return 1
+  }
+  openssl x509 -in "$CERT" -noout -checkend 0 >/dev/null || {
+    echo "Certificate is expired." >&2
+    return 1
+  }
+
+  # A matching hostname and key are not enough: reject ACME staging and any
+  # certificate chain that is not trusted by the system CA store.
+  python3 - "$CERT" "$tmp/leaf.pem" "$tmp/intermediates.pem" <<'PY'
+import re,sys
+source,leaf_path,chain_path=sys.argv[1:]
+data=open(source).read()
+certs=re.findall(r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----", data, re.S)
+if not certs:
+    raise SystemExit("Certificate bundle contains no PEM certificates.")
+open(leaf_path,"w").write(certs[0]+"\\n")
+with open(chain_path,"w") as chain:
+    if len(certs)>1:
+        chain.write("\\n".join(certs[1:])+"\\n")
+PY
+
+  if [[ -s "$tmp/intermediates.pem" ]]; then
+    openssl verify -purpose sslserver -verify_hostname "$DOMAIN" \\
+      -CApath /etc/ssl/certs -untrusted "$tmp/intermediates.pem" \\
+      "$tmp/leaf.pem" >/dev/null 2>&1 || {
+        echo "Certificate chain is not trusted by the system CA store (staging certificates are not accepted)." >&2
+        return 1
+      }
+  else
+    openssl verify -purpose sslserver -verify_hostname "$DOMAIN" \\
+      -CApath /etc/ssl/certs "$tmp/leaf.pem" >/dev/null 2>&1 || {
+        echo "Certificate chain is not trusted by the system CA store (staging certificates are not accepted)." >&2
+        return 1
+      }
+  fi
+
   local a b
   a="$(openssl x509 -in "$CERT" -pubkey -noout | openssl pkey -pubin -outform DER | sha256sum | awk '{print $1}')"
   b="$(openssl pkey -in "$KEY" -pubout -outform DER | sha256sum | awk '{print $1}')"
