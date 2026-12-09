@@ -274,7 +274,7 @@ async function handleCertificate(request, env) {
 
 export default {
   async fetch(request, env) {
-    if (!env.CERT_BUCKET || !env.CERT_DOMAIN || !env.AUTH_HMAC_SECRET || !env.ENCRYPTION_KEY_B64) {
+    if (!env.CERT_BUCKET || !env.CERT_DOMAIN || !env.AUTH_HMAC_SECRET || !env.ENCRYPTION_KEY_B64 || !env.REPLAY_GUARD || !env.CERT_STORE_LIMITER) {
       return json({ error: "Worker is not configured" }, 503);
     }
     const url = new URL(request.url);
