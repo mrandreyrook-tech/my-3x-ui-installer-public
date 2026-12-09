@@ -18,7 +18,12 @@ CLIENT_KEY="$STATE/client-ed25519.pem"
 chmod 600 "$CLIENT_KEY"
 tmp="$(mktemp -d)"
 pid=""
-cleanup(){ [[ -z "$pid" ]] || kill "$pid" 2>/dev/null || true; rm -rf "$tmp"; }
+CHALLENGE_FILE=""
+cleanup(){
+  [[ -z "$pid" ]] || kill "$pid" 2>/dev/null || true
+  [[ -z "$CHALLENGE_FILE" ]] || rm -f "$CHALLENGE_FILE"
+  rm -rf "$tmp"
+}
 trap cleanup EXIT
 b64url(){ base64 -w0 "$1" | tr '+/' '-_' | tr -d '='; }
 openssl pkey -in "$CLIENT_KEY" -pubout -outform DER -out "$tmp/pub.der"
@@ -27,6 +32,14 @@ PUB="$(b64url "$tmp/pub.raw")"
 
 serve_challenge(){
   local id="$1" token="$2"
+  if systemctl is-active --quiet nginx; then
+    local challenge_root="/var/www/html/.well-known/cert-store"
+    install -d -m 755 "$challenge_root"
+    CHALLENGE_FILE="$challenge_root/$id"
+    printf '%s\\n' "$token" > "$CHALLENGE_FILE"
+    chmod 644 "$CHALLENGE_FILE"
+    return 0
+  fi
   cat > "$tmp/server.py" <<'PY'
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import sys
@@ -59,6 +72,7 @@ authorize(){
   local auth
   auth="$(curl -fsS --max-time 15 -H 'Content-Type: application/json' --data-binary @"$tmp/body.json" "$CERT_STORE_URL/v1/authorize")" || return 1
   kill "$pid" 2>/dev/null || true; pid=""
+  [[ -z "$CHALLENGE_FILE" ]] || { rm -f "$CHALLENGE_FILE"; CHALLENGE_FILE=""; }
   ACCESS="$(python3 -c 'import json,sys;print(json.load(sys.stdin)["access_token"])' <<< "$auth")"
 }
 signed_request(){
