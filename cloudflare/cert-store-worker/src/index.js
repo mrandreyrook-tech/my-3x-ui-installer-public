@@ -267,12 +267,11 @@ function verifyRecoveryToken(request, env) {
   return expected.length >= 32 && constantTimeEqual(supplied, expected);
 }
 
-function pemBytes(value, label) {
+function pemBytes(value) {
   if (typeof value !== "string" || value.length > 4096) throw new Error("Invalid private key PEM");
-  const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, "\\async function handleCertificate(request, env) {");
-  const match = value.match(new RegExp("-----BEGIN " + escaped + "-----([\\s\\S]+?)-----END " + escaped + "-----"));
+  const match = value.match(/-----BEGIN PRIVATE KEY-----([\s\S]+?)-----END PRIVATE KEY-----/);
   if (!match) throw new Error("Invalid private key PEM");
-  const compact = match[1].replace(/\\s/g, "");
+  const compact = match[1].replace(/\s/g, "");
   return Uint8Array.from(atob(compact), (char) => char.charCodeAt(0));
 }
 
@@ -280,7 +279,7 @@ async function validateEd25519Pair(privatePem, publicValue) {
   const publicBytes = fromB64url(publicValue);
   if (publicBytes.byteLength !== 32) throw new Error("Invalid Ed25519 public key");
   const privateKey = await crypto.subtle.importKey(
-    "pkcs8", pemBytes(privatePem, "PRIVATE KEY"), { name: "Ed25519" }, false, ["sign"]
+    "pkcs8", pemBytes(privatePem), { name: "Ed25519" }, false, ["sign"]
   );
   const publicKey = await crypto.subtle.importKey(
     "raw", publicBytes, { name: "Ed25519" }, false, ["verify"]
