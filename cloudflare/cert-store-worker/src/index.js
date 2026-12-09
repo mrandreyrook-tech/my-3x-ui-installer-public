@@ -306,17 +306,21 @@ export default {
       if (!result.success) return json({ error: "Rate limit exceeded" }, 429);
     }
 
-    if (url.pathname === "/v1/challenge" && request.method === "POST") {
-      return createChallenge(request, env);
+    try {
+      if (url.pathname === "/v1/challenge" && request.method === "POST") {
+        return await createChallenge(request, env);
+      }
+      if (url.pathname === "/v1/authorize" && request.method === "POST") {
+        let body;
+        try { body = await request.json(); } catch { return json({ error: "Invalid JSON" }, 400); }
+        const token = await authorizeDomain(body?.id, env);
+        return token ? json({ access_token: token, expires_in: TOKEN_TTL_SECONDS }) :
+          json({ error: "Domain proof failed or expired" }, 403);
+      }
+      if (url.pathname === "/v1/certificate") return await handleCertificate(request, env);
+      return json({ error: "Not found" }, 404);
+    } catch (error) {
+      return json({ error: "Certificate storage backend unavailable" }, 502);
     }
-    if (url.pathname === "/v1/authorize" && request.method === "POST") {
-      let body;
-      try { body = await request.json(); } catch { return json({ error: "Invalid JSON" }, 400); }
-      const token = await authorizeDomain(body?.id, env);
-      return token ? json({ access_token: token, expires_in: TOKEN_TTL_SECONDS }) :
-        json({ error: "Domain proof failed or expired" }, 403);
-    }
-    if (url.pathname === "/v1/certificate") return handleCertificate(request, env);
-    return json({ error: "Not found" }, 404);
   },
 };
