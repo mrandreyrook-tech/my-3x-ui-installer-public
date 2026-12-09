@@ -11,7 +11,7 @@ Every certificate read or write requires two independent proofs:
 
 The signed request message is five UTF-8 lines: HTTP method, URL path, Unix timestamp, random nonce, and base64url SHA-256 hash of the exact request body. The timestamp tolerance is 60 seconds; the access token expires after 180 seconds. A Durable Object atomically consumes each nonce; replays are rejected.
 
-The hostname and object keys are fixed by Worker code/configuration. Filebase credentials and cryptographic secrets are Worker secrets, not repository files. The TLS private key and the Ed25519 client private key are encrypted before storage. The client key has a separate recovery endpoint protected by a high-entropy recovery token; the token is entered locally at install time and is never written to disk or logs.
+The hostname and object keys are fixed by Worker code/configuration. Filebase credentials and cryptographic secrets are Worker secrets, not repository files. The TLS private key and the Ed25519 client private key are encrypted before storage. The client key uses the same hostname proof, short-lived access token, Ed25519 request signature, and replay protection as the certificate API. No additional recovery token or manual secret entry is required.
 
 **Operational risks:** the HTTP challenge is served on port 80, so an on-path attacker may observe it or cause denial of service, but cannot authenticate without the installer's Ed25519 private key. Cloudflare rate limiting is approximate and separately enforced at each edge location. This design does not protect against compromise of the No-IP account, DNS, VPS root, Filebase account, or Cloudflare account.
 
@@ -40,7 +40,7 @@ The hostname and object keys are fixed by Worker code/configuration. Filebase cr
    openssl rand -base64 32
    ```
 
-   Use the hex output for `AUTH_HMAC_SECRET` and the Base64 output for `ENCRYPTION_KEY_B64` (exactly 32 decoded bytes). Generate `CLIENT_KEY_RECOVERY_TOKEN` separately with `openssl rand -hex 32`. Save it offline: it is required to recover the same Ed25519 client identity after a clean VPS reinstall. Do not send it in chat or commit it.
+   Use the hex output for `AUTH_HMAC_SECRET` and the Base64 output for `ENCRYPTION_KEY_B64` (exactly 32 decoded bytes).
 
 4. The `REPLAY_GUARD` Durable Object binding and `v1` migration are defined in `wrangler.toml`. Deploy:
 
@@ -58,15 +58,15 @@ Never commit secret values. Keep an offline backup of `ENCRYPTION_KEY_B64`: losi
 
 - `POST /v1/challenge` with `{"public_key":"BASE64URL_ED25519_PUBLIC_KEY"}` creates a short-lived challenge.
 - `POST /v1/authorize` with `{"id":"..."}` makes the Worker verify the challenge over HTTP and returns a short-lived access token bound to the public key.
-- `GET /v1/client-key` retrieves the encrypted Ed25519 client private key after the recovery token is verified.\n- `POST /v1/client-key` stores the first client key; overwriting an existing key is refused.\n- `GET /v1/certificate` retrieves and decrypts the stored certificate after signed authentication.
+- `GET /v1/client-key` retrieves the encrypted Ed25519 client private key after signed authentication.\n- `PUT /v1/client-key` stores the first client key after signed authentication; overwriting an existing key is refused.\n- `GET /v1/certificate` retrieves and decrypts the stored certificate after signed authentication.
 - `PUT /v1/certificate` encrypts and stores `{"fullchain":"...","private_key":"..."}` after signed authentication.
 
-Client-key recovery requests carry `X-Key-Recovery-Token`. Certificate requests carry `Authorization: Bearer ...`, `X-Client-Timestamp`, `X-Client-Nonce`, and `X-Client-Signature` headers.
+Client-key and certificate requests both carry `Authorization: Bearer ...`, `X-Client-Timestamp`, `X-Client-Nonce`, and `X-Client-Signature` headers.
 
 ## Operational notes
 
 - The Worker does not issue or renew certificates. ACME issuance and renewal remain on the VPS using the existing HTTP-01 flow.
-- Reinstalling the VPS does not require a new certificate if a valid certificate is already in Filebase and the new VPS can prove hostname control. The first install creates and escrows the Ed25519 client identity; later clean installs restore the same identity using the recovery token before performing the hostname challenge.
+- Reinstalling the VPS does not require a new certificate if a valid certificate is already in Filebase and the new VPS can prove hostname control. The first install creates and escrows the Ed25519 client identity after hostname proof. Later clean installs use a temporary newly generated key to prove hostname control, retrieve the encrypted original key using the existing signed API, then re-authorize with the restored key. No extra secret is needed.
 - The installer falls back to ACME only when the Worker reports that the certificate object is genuinely absent (HTTP 404). Authentication, network, S3, and Worker errors stop restoration rather than silently triggering a new ACME issuance.
 - No-IP DNS remains authoritative; do not change nameservers to Cloudflare for this design.
 - Do not remove the `REPLAY_GUARD` binding or its migration after deployment.
