@@ -195,9 +195,9 @@ test("client Ed25519 key is encrypted and can be restored with the recovery toke
   const token = appEnv.CLIENT_KEY_RECOVERY_TOKEN;
   const pair = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
   const privateDer = Buffer.from(await crypto.subtle.exportKey("pkcs8", pair.privateKey));
-  const privatePem = "-----BEGIN PRIVATE KEY-----\\n" +
-    privateDer.toString("base64").match(/.{1,64}/g).join("\\n") +
-    "\\n-----END PRIVATE KEY-----\\n";
+  const privatePem = "-----BEGIN PRIVATE KEY-----\n" +
+    privateDer.toString("base64").match(/.{1,64}/g).join("\n") +
+    "\n-----END PRIVATE KEY-----\n";
   const publicKey = b64url(await crypto.subtle.exportKey("raw", pair.publicKey));
 
   const put = await recoveryRequest(appEnv, "POST", "/v1/client-key", token, {
@@ -227,9 +227,9 @@ test("client key recovery rejects an invalid token and refuses overwrite", async
 
   const pair = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
   const privateDer = Buffer.from(await crypto.subtle.exportKey("pkcs8", pair.privateKey));
-  const privatePem = "-----BEGIN PRIVATE KEY-----\\n" +
-    privateDer.toString("base64").match(/.{1,64}/g).join("\\n") +
-    "\\n-----END PRIVATE KEY-----\\n";
+  const privatePem = "-----BEGIN PRIVATE KEY-----\n" +
+    privateDer.toString("base64").match(/.{1,64}/g).join("\n") +
+    "\n-----END PRIVATE KEY-----\n";
   const publicKey = b64url(await crypto.subtle.exportKey("raw", pair.publicKey));
   const body = { domain: appEnv.CERT_DOMAIN, private_key: privatePem, public_key: publicKey };
   const first = await recoveryRequest(appEnv, "POST", "/v1/client-key", appEnv.CLIENT_KEY_RECOVERY_TOKEN, body);
