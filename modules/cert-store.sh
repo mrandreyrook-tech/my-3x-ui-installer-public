@@ -36,7 +36,7 @@ serve_challenge(){
     local challenge_root="/var/www/html/.well-known/cert-store"
     install -d -m 755 "$challenge_root"
     CHALLENGE_FILE="$challenge_root/$id"
-    printf '%s\\n' "$token" > "$CHALLENGE_FILE"
+    printf '%s\n' "$token" > "$CHALLENGE_FILE"
     chmod 644 "$CHALLENGE_FILE"
     return 0
   fi
