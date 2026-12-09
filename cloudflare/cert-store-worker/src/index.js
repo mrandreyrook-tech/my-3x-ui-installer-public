@@ -192,7 +192,7 @@ async function s3Request(env,method,key,body='') {
  const stringToSign=['AWS4-HMAC-SHA256',amzDate,scope,await sha256Hex(encoder.encode(canonicalRequest))].join('\n'); const signingKey=await s3SigningKey(env.S3_SECRET_ACCESS_KEY,date,region);
  const signature=Array.from(await hmacBytes(signingKey,stringToSign)).map(b=>b.toString(16).padStart(2,'0')).join('');
  const headers={'x-amz-date':amzDate,'x-amz-content-sha256':payloadHash,authorization:'AWS4-HMAC-SHA256 Credential='+env.S3_ACCESS_KEY_ID+'/'+scope+', SignedHeaders='+signedHeaders+', Signature='+signature}; if(method==='PUT') headers['content-type']='application/octet-stream';
- const response=await fetch(url.toString(),{method,headers,body:method==='PUT'?payload:undefined,redirect:'manual'});
+ const response=await (env.S3_FETCH || fetch)(url.toString(),{method,headers,body:method==='PUT'?payload:undefined,redirect:'manual'});
  if(response.status===404){const e=await response.text();if(/<Code>NoSuchKey<\/Code>|<Code>NotFound<\/Code>/.test(e))return null;throw new Error('Filebase returned 404 for bucket/object');}
  if(!response.ok)throw new Error('Filebase S3 '+method+' failed: HTTP '+response.status+' '+(await response.text()).slice(0,300)); return method==='GET'?await response.text():true;
 }
