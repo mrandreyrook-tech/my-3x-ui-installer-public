@@ -238,6 +238,15 @@ export default {
     }
     const url = new URL(request.url);
     if (url.pathname === "/health" && request.method === "GET") return json({ ok: true });
+
+    const protectedPath = ["/v1/challenge", "/v1/authorize", "/v1/certificate"].includes(url.pathname);
+    if (protectedPath) {
+      if (!env.CERT_STORE_LIMITER) return json({ error: "Rate limiter is not configured" }, 503);
+      const ip = request.headers.get("cf-connecting-ip") || "unknown";
+      const result = await env.CERT_STORE_LIMITER.limit({ key: ip + ":" + url.pathname });
+      if (!result.success) return json({ error: "Rate limit exceeded" }, 429);
+    }
+
     if (url.pathname === "/v1/challenge" && request.method === "POST") {
       return createChallenge(request, env);
     }
