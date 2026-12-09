@@ -42,7 +42,7 @@ PUB="$(public_key_for "$CLIENT_KEY")"
 serve_challenge(){
   local id="$1" token="$2"
   if systemctl is-active --quiet nginx; then
-    local challenge_root="/var/www/html/.well-known/cert-store"
+    local challenge_root="/var/www/html/.well-known/acme-challenge"
     install -d -m 755 "$challenge_root"
     CHALLENGE_FILE="$challenge_root/$id"
     printf '%s\n' "$token" > "$CHALLENGE_FILE"
