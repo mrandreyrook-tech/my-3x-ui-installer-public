@@ -134,6 +134,10 @@ PY
     status=$?
     [[ "$status" -eq 3 ]] || { echo "Could not read client key from Filebase (request failed, status $status)." >&2; return 1; }
   fi
+  if [[ "$ACTION" == "ssh-public-key-get" ]]; then
+    echo "No Ed25519 client key backup exists in Filebase; refusing to create or upload a new key during recovery." >&2
+    return 1
+  fi
   python3 - "$tmp/client-key-upload.json" "$DOMAIN" "$CLIENT_KEY" "$PUB" <<'PY'
 import json,sys
 path,domain,key_file,pub=sys.argv[1:]
