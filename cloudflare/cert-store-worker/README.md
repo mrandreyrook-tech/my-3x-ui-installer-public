@@ -58,7 +58,8 @@ Never commit secret values. Keep an offline backup of `ENCRYPTION_KEY_B64`: losi
 
 - `POST /v1/challenge` with `{"public_key":"BASE64URL_ED25519_PUBLIC_KEY"}` creates a short-lived challenge.
 - `POST /v1/authorize` with `{"id":"..."}` makes the Worker verify the challenge over HTTP and returns a short-lived access token bound to the public key.
-- `GET /v1/client-key` retrieves the encrypted Ed25519 client private key after signed authentication.\n- `PUT /v1/client-key` stores the first client key after signed authentication; overwriting an existing key is refused.\n- `GET /v1/certificate` retrieves and decrypts the stored certificate after signed authentication.
+- `GET /v1/client-key` retrieves the encrypted Ed25519 client private key after signed authentication.
+- `PUT /v1/client-key` stores the first client key after signed authentication; overwriting an existing key is refused.\n- `GET /v1/certificate` retrieves and decrypts the stored certificate after signed authentication.
 - `PUT /v1/certificate` encrypts and stores `{"fullchain":"...","private_key":"..."}` after signed authentication.
 
 Client-key and certificate requests both carry `Authorization: Bearer ...`, `X-Client-Timestamp`, `X-Client-Nonce`, and `X-Client-Signature` headers.
