@@ -23,6 +23,7 @@ const env = () => ({
   AUTH_HMAC_SECRET: "test-only-hmac-secret-with-enough-entropy-123456",
   ENCRYPTION_KEY_B64: Buffer.alloc(32, 7).toString("base64"),
   CERT_BUCKET: new MemoryBucket(),
+  CERT_STORE_LIMITER: { limit: async () => ({ success: true }) },
 });
 
 async function request(appEnv, method, path, body) {
@@ -150,4 +151,13 @@ test("domain challenge is consumed after successful authorization", async () => 
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test("rate limiter rejects requests when the per-IP threshold is exceeded", async () => {
+  const appEnv = env();
+  appEnv.CERT_STORE_LIMITER = { limit: async () => ({ success: false }) };
+  const response = await request(appEnv, "POST", "/v1/challenge", {
+    public_key: "A".repeat(43),
+  });
+  assert.equal(response.status, 429);
 });
