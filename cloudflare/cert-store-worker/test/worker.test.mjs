@@ -282,3 +282,44 @@ test("the same signed request nonce is rejected on replay", async () => {
   assert.equal(first.status, 404); // Accepted once; no certificate is stored yet.
   assert.equal(second.status, 409);
 });
+
+test("SSH public key is encrypted in Filebase, restored, and cannot be overwritten", async () => {
+  const appEnv = env();
+  const client = await makeClient();
+  const token = await authorize(appEnv, client);
+  const keyType = Buffer.from("ssh-ed25519");
+  const rawKey = Buffer.alloc(32, 9);
+  const blob = Buffer.concat([
+    Buffer.from([0, 0, 0, keyType.length]), keyType,
+    Buffer.from([0, 0, 0, rawKey.length]), rawKey,
+  ]);
+  const authorizedKey = "ssh-ed25519 " + blob.toString("base64") + " test@unit";
+
+  const put = await signedRequest(appEnv, client, token, "PUT", "/v1/ssh-public-key", {
+    domain: appEnv.CERT_DOMAIN, authorized_key: authorizedKey,
+  });
+  assert.equal(put.status, 200);
+  assert.deepEqual(await put.json(), { stored: true });
+  const encrypted = appEnv.S3_OBJECTS.get("ssh-public-keys/domain-v1.enc");
+  assert.ok(encrypted);
+  assert.equal(encrypted.includes(authorizedKey), false);
+
+  const get = await signedRequest(appEnv, client, token, "GET", "/v1/ssh-public-key");
+  assert.equal(get.status, 200);
+  assert.deepEqual(await get.json(), { domain: appEnv.CERT_DOMAIN, authorized_key: authorizedKey });
+
+  const overwrite = await signedRequest(appEnv, client, token, "PUT", "/v1/ssh-public-key", {
+    domain: appEnv.CERT_DOMAIN, authorized_key: authorizedKey,
+  });
+  assert.equal(overwrite.status, 409);
+});
+
+test("SSH public-key endpoint rejects malformed key material", async () => {
+  const appEnv = env();
+  const client = await makeClient();
+  const token = await authorize(appEnv, client);
+  const response = await signedRequest(appEnv, client, token, "PUT", "/v1/ssh-public-key", {
+    domain: appEnv.CERT_DOMAIN, authorized_key: "ssh-rsa not-base64 invalid",
+  });
+  assert.equal(response.status, 400);
+});
