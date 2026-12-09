@@ -7,6 +7,10 @@ ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 source "$ROOT_DIR/config/settings.sh"
 # shellcheck source=lib/common.sh
 source "$ROOT_DIR/lib/common.sh"
+if [[ -n "${CERT_STORE_URL:-}" && ! "$CERT_STORE_URL" =~ ^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/?$ ]]; then
+  die "CERT_STORE_URL должен содержать только HTTPS-адрес Worker без пути и параметров."
+fi
+CERT_STORE_URL="${CERT_STORE_URL%/}"
 umask 077
 
 PROFILE=""
