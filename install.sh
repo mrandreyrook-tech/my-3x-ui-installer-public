@@ -705,9 +705,9 @@ bash "$ROOT_DIR/modules/nginx.sh" "${NGINX_ARGS[@]}"
 if [[ "$TEST_MODE" -eq 0 && "$SKIP_CERT" -eq 0 && -n "$CERT_STORE_URL" ]]; then
   log INFO "Сохраняю проверенный сертификат в Filebase."
   if DOMAIN="$DOMAIN" CERT_STORE_URL="$CERT_STORE_URL" bash "$ROOT_DIR/modules/cert-store.sh" store; then
-    log INFO "Резервная копия сертификата обновлена в R2."
+    log INFO "Резервная копия сертификата обновлена в Filebase."
   else
-    log WARN "Не удалось обновить резервную копию сертификата в R2; действующий сертификат на VPS сохранён."
+    log WARN "Не удалось обновить резервную копию сертификата в Filebase; действующий сертификат на VPS сохранён."
   fi
 fi
 
