@@ -46,6 +46,10 @@ fi
 if [[ -n "$PROFILE" && "$PROFILE" != owner && "$PROFILE" != public ]]; then
   die "Неизвестный профиль: $PROFILE. Допустимые значения: public, owner."
 fi
+# The private certificate store belongs exclusively to the owner profile.
+if [[ "$PROFILE" != owner ]]; then
+  CERT_STORE_URL=""
+fi
 if [[ -n "$PROFILE" ]]; then
   require_root
   # unattended-upgrades.service may only run the shutdown inhibitor
