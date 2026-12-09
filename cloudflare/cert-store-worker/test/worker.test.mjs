@@ -96,7 +96,9 @@ async function authorize(appEnv, client) {
 
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (url) => {
-    const id = new URL(url).pathname.split("/").pop();
+    const proofUrl = new URL(url);
+    const id = proofUrl.pathname.split("/").pop();
+    assert.equal(proofUrl.pathname, "/.well-known/acme-challenge/" + id);
     const stored = (appEnv.S3_OBJECTS.has("challenges/" + id) ? { json: async () => JSON.parse(appEnv.S3_OBJECTS.get("challenges/" + id)) } : null);
     return stored ? new Response((await stored.json()).token) : new Response("", { status: 404 });
   };
