@@ -1,0 +1,10 @@
+name = "my-3x-ui-cert-store"
+main = "src/index.js"
+compatibility_date = "2026-12-09"
+
+[vars]
+CERT_DOMAIN = "CHANGE-ME.example"
+
+[[r2_buckets]]
+binding = "CERT_BUCKET"
+bucket_name = "CHANGE-ME-certificates"
