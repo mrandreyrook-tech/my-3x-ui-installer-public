@@ -84,10 +84,14 @@ signed_request(){
   printf '%s\n%s\n%s\n%s\n%s' "$method" "$path" "$ts" "$nonce" "$hash" > "$tmp/message"
   openssl pkeyutl -sign -rawin -inkey "$CLIENT_KEY" -in "$tmp/message" -out "$tmp/signature"
   sig="$(b64url "$tmp/signature")"
-  local args=(-fsS --max-time 30 -X "$method" -H "Authorization: Bearer $ACCESS"
+  local args=(-sS --max-time 30 -X "$method" -H "Authorization: Bearer $ACCESS"
     -H "X-Client-Timestamp: $ts" -H "X-Client-Nonce: $nonce" -H "X-Client-Signature: $sig")
   if [[ -n "$body" ]]; then args+=(-H 'Content-Type: application/json' --data-binary @"$body"); fi
-  curl "${args[@]}" "$CERT_STORE_URL$path"
+  local http_code
+  http_code="$(curl "${args[@]}" -o "$tmp/http-body" -w '%{http_code}' "$CERT_STORE_URL$path")" || return 1
+  if [[ "$http_code" == "404" ]]; then return 3; fi
+  [[ "$http_code" =~ ^2[0-9][0-9]$ ]] || { echo "Certificate store HTTP error: $http_code" >&2; return 1; }
+  cat "$tmp/http-body"
 }
 validate_pair(){
   openssl x509 -in "$CERT" -noout -checkhost "$DOMAIN" >/dev/null
@@ -99,8 +103,15 @@ validate_pair(){
 }
 
 if [[ "$ACTION" == restore ]]; then
-  authorize || { echo "Certificate store authorization unavailable; will use ACME." >&2; exit 3; }
-  signed_request GET /v1/certificate > "$tmp/result.json" || { echo "No certificate in R2; will use ACME." >&2; exit 3; }
+  authorize || { echo "Certificate store authorization failed; refusing silent ACME fallback." >&2; exit 1; }
+  if signed_request GET /v1/certificate > "$tmp/result.json"; then
+    :
+  else
+    status=$?
+    [[ "$status" -eq 3 ]] && { echo "No certificate stored in Filebase; will use ACME." >&2; exit 3; }
+    echo "Filebase certificate retrieval failed; refusing silent ACME fallback." >&2
+    exit 1
+  fi
   python3 - "$tmp/result.json" "$DOMAIN" "$tmp/fullchain" "$tmp/privkey" <<'PY'
 import json,sys
 d=json.load(open(sys.argv[1]))
@@ -113,7 +124,7 @@ PY
   CERT="$tmp/fullchain" KEY="$tmp/privkey" validate_pair || { echo "Stored certificate invalid or expired." >&2; exit 3; }
   install -m 600 "$tmp/fullchain" "$CERT"
   install -m 600 "$tmp/privkey" "$KEY"
-  echo "Restored valid certificate from Cloudflare R2."
+  echo "Restored valid certificate from Filebase."
   exit 0
 fi
 
@@ -126,4 +137,4 @@ p,d,c,k=sys.argv[1:]
 json.dump({"domain":d,"fullchain":open(c).read(),"private_key":open(k).read()},open(p,"w"),separators=(",",":"))
 PY
 signed_request PUT /v1/certificate "$tmp/body.json" >/dev/null
-echo "Encrypted certificate saved to Cloudflare R2."
+echo "Encrypted certificate saved to Filebase."
