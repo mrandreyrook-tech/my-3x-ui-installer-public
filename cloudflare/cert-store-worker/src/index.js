@@ -101,7 +101,7 @@ async function createChallenge(env) {
   await env.CERT_BUCKET.put(CHALLENGE_PREFIX + id, JSON.stringify({
     token,
     expires: Date.now() + 180000,
-  }), { expirationTtl: 240 });
+  }));
   return { id, token };
 }
 
