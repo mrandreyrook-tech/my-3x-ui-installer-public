@@ -251,6 +251,18 @@ async function authorizeDomain(id, env) {
 }
 
 
+async function validateClientKeyPair(privatePem, publicValue) {
+  const match = privatePem.match(/-----BEGIN PRIVATE KEY-----([\\s\\S]+?)-----END PRIVATE KEY-----/);
+  if (!match) return false;
+  try {
+    const der = Uint8Array.from(atob(match[1].replace(/\\s/g, "")), c => c.charCodeAt(0));
+    const privateKey = await crypto.subtle.importKey("pkcs8", der, { name: "Ed25519" }, false, ["sign"]);
+    const publicKey = await crypto.subtle.importKey("raw", fromB64url(publicValue), { name: "Ed25519" }, false, ["verify"]);
+    const probe = crypto.getRandomValues(new Uint8Array(32));
+    const signature = await crypto.subtle.sign("Ed25519", privateKey, probe);
+    return await crypto.subtle.verify("Ed25519", publicKey, signature, probe);
+  } catch { return false; }
+}
 async function handleClientKey(request, env) {
   const tokenData = await verifyAccessToken(request, env);
   if (!tokenData) return json({ error: "Domain proof required" }, 403);
@@ -287,7 +299,8 @@ async function handleClientKey(request, env) {
         typeof body.private_key !== "string" ||
         typeof body.public_key !== "string" ||
         body.public_key !== tokenData.public_key ||
-        !validPem(body.private_key, ["PRIVATE KEY"])) {
+        !validPem(body.private_key, ["PRIVATE KEY"]) ||
+        !(await validateClientKeyPair(body.private_key, body.public_key))) {
       return json({ error: "Invalid client key record" }, 400);
     }
     const existing = await s3Get(env, CLIENT_KEY_OBJECT_KEY);
