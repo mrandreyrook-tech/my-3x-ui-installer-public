@@ -685,13 +685,11 @@ bash "$ROOT_DIR/modules/nginx.sh" "${NGINX_ARGS[@]}"
 
 if [[ "$TEST_MODE" -eq 0 && "$SKIP_CERT" -eq 0 && -n "$CERT_STORE_URL" ]]; then
   log INFO "Сохраняю проверенный сертификат в Cloudflare R2."
-  systemctl stop nginx
   if DOMAIN="$DOMAIN" CERT_STORE_URL="$CERT_STORE_URL" bash "$ROOT_DIR/modules/cert-store.sh" store; then
     log INFO "Резервная копия сертификата обновлена в R2."
   else
     log WARN "Не удалось обновить резервную копию сертификата в R2; действующий сертификат на VPS сохранён."
   fi
-  systemctl start nginx || die "Не удалось запустить Nginx после сохранения сертификата."
 fi
 
 # Cron is explicitly pinned to Moscow time; do not rely on system cron's timezone behavior.
