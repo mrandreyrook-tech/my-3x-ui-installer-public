@@ -11,14 +11,26 @@ umask 077
 
 PROFILE=""
 SSH_KEY_VALUE=""
+INSTALL_ARGS=()
 while (($#)); do
   case "$1" in
-    --profile) [[ $# -ge 2 ]] || die "--profile requires owner or public"; PROFILE="$2"; shift 2 ;;
-    --ssh-key) [[ $# -ge 2 ]] || die "--ssh-key requires a public key"; SSH_KEY_VALUE="$2"; shift 2 ;;
-    --check|--help|-h|--list|--module) break ;;
-    *) break ;;
+    --profile)
+      [[ $# -ge 2 ]] || die "--profile requires owner or public"
+      PROFILE="$2"
+      shift 2
+      ;;
+    --ssh-key)
+      [[ $# -ge 2 ]] || die "--ssh-key requires a public key"
+      SSH_KEY_VALUE="$2"
+      shift 2
+      ;;
+    *)
+      INSTALL_ARGS+=("$1")
+      shift
+      ;;
   esac
 done
+set -- "${INSTALL_ARGS[@]}"
 # A normal installation without --profile is always the public profile.
 # Read-only/help/module commands keep their existing behavior and use no profile.
 if [[ -z "$PROFILE" ]]; then
@@ -196,7 +208,7 @@ if [[ "$PROFILE" == public ]]; then
   read -r -s -p "Пароль панели [сгенерирован; Enter оставит его]: " input_value
   printf '\n'
   [[ -z "$input_value" ]] || PANEL_PASS="$input_value"
-elif [[ "$PROFILE" == owner ]]; then
+elif [[ "$PROFILE" == owner && -z "$SSH_KEY_VALUE" ]]; then
   read -r -p "Вставь полный SSH public key для root: " SSH_KEY_VALUE
 fi
 if [[ "$PROFILE" == owner ]]; then
