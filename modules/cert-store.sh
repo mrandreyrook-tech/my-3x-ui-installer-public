@@ -71,7 +71,7 @@ PY
 }
 authorize(){
   local ch id token
-  printf '{"public_key":"%s"}' "$PUB" > "$tmp/body.json"
+  printf '{"domain":"%s","public_key":"%s"}' "$DOMAIN" "$PUB" > "$tmp/body.json"
   ch="$(curl -fsS --max-time 15 -H 'Content-Type: application/json' --data-binary @"$tmp/body.json" "$CERT_STORE_URL/v1/challenge")" || return 1
   id="$(python3 -c 'import json,sys;print(json.load(sys.stdin)["id"])' <<< "$ch")"
   token="$(python3 -c 'import json,sys;print(json.load(sys.stdin)["token"])' <<< "$ch")"
