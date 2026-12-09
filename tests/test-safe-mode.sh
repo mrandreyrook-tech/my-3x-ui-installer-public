@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+INSTALLER="$ROOT_DIR/install.sh"
+NGINX="$ROOT_DIR/modules/nginx.sh"
+
+fail() {
+  printf '[FAIL] %s\n' "$1" >&2
+  exit 1
+}
+pass() {
+  printf '[OK] %s\n' "$1"
+}
+
+grep -Fq 'die "--zerossl нельзя использовать вместе с --skip-cert или --test-mode."' "$INSTALLER" ||
+  fail "test mode must reject the explicit ZeroSSL production mode"
+pass "ZeroSSL cannot be combined with test mode"
+
+grep -Fq 'if [[ "$TEST_MODE" -eq 1 ]]; then' "$INSTALLER" &&
+grep -Fq '  SKIP_CERT=1' "$INSTALLER" ||
+  fail "test mode must force the certificate-skip guard"
+pass "test mode forces certificate issuance off"
+
+grep -Fq 'if [[ "$TEST_MODE" -eq 0 && "$SKIP_CERT" -eq 0 ]]; then' "$INSTALLER" ||
+  fail "Let's Encrypt and certificate-store restore must be guarded"
+pass "Let's Encrypt and certificate-store restore are disabled in test mode"
+
+grep -Fq 'XUI_SSL_MODE="$([[ "$TEST_MODE" -eq 1 || "$SKIP_CERT" -eq 1' "$INSTALLER" ||
+  fail "upstream 3x-ui installer must receive SSL mode none"
+pass "upstream 3x-ui receives SSL mode none"
+
+grep -Fq 'if [[ "$ZEROSSL_MODE" -eq 1 && "$CERT_RESTORED" -eq 0 ]]; then' "$INSTALLER" ||
+  fail "ZeroSSL issuance block must be explicitly guarded"
+pass "ZeroSSL issuance block is independently guarded"
+
+grep -Fq 'if [[ "$TEST_MODE" -eq 0 && "$SKIP_CERT" -eq 0 && -n "$CERT_STORE_URL" ]]; then' "$INSTALLER" ||
+  fail "certificate-store upload must be disabled in test mode"
+pass "certificate-store upload is disabled in test mode"
+
+grep -Fq '[[ "$TEST_MODE" -eq 1 || "$SKIP_CERT" -eq 1 ]] && NGINX_ARGS+=(--test-mode)' "$INSTALLER" ||
+  fail "Nginx must receive its certificate-free test mode"
+grep -Fq 'if [[ "$TEST_MODE" -eq 0 ]]; then' "$NGINX" ||
+  fail "Nginx must skip ACME certificate deployment in test mode"
+pass "Nginx skips TLS/ACME deployment in test mode"
+
+printf '%s\n' "Safe test-mode checks passed."
