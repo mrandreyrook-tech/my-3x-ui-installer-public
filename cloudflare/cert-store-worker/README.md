@@ -19,7 +19,7 @@ RANDOM_NONCE
 BASE64URL_SHA256_OF_REQUEST_BODY
 ```
 
-For GET requests, the body is empty. The timestamp is accepted only within 60 seconds of Worker time. The access token expires after 180 seconds. A copied bearer token or an observed HTTP challenge is not sufficient to read or replace the certificate without the matching Ed25519 private key.
+For GET requests, the body is empty. The timestamp is accepted only within 60 seconds of Worker time. The access token expires after 180 seconds. After signature verification, the Worker atomically consumes the nonce in a Durable Object dedicated to that client public key. A repeated nonce is rejected with HTTP 409, including concurrent duplicates; consumed nonces expire after 120 seconds, longer than the accepted clock-skew window. A copied bearer token or an observed HTTP challenge is not sufficient to read or replace the certificate without the matching Ed25519 private key.
 
 The hostname is fixed in Worker configuration. No endpoint accepts a caller-selected bucket key or hostname. R2 is not made public. The private key is encrypted before storage.
 
@@ -29,17 +29,18 @@ The hostname is fixed in Worker configuration. No endpoint accepts a caller-sele
 
 1. Create a private R2 bucket.
 2. Set `CERT_DOMAIN` in `wrangler.toml` to the exact No-IP hostname. Set `bucket_name` to the bucket you created. Change the rate-limit `namespace_id` to a positive integer unique within your Cloudflare account (the repository value is only a placeholder).
-3. Generate two independent random secrets. `AUTH_HMAC_SECRET` must be a long random string. `ENCRYPTION_KEY_B64` must be Base64 encoding of exactly 32 random bytes.
-4. From this directory, set the secrets (the values are entered locally and are not committed):
+3. The `REPLAY_GUARD` Durable Object binding and `v1` migration are defined in `wrangler.toml`; deploy the Worker with this migration before enabling the installer integration. The namespace provides strongly consistent, atomic nonce consumption per client key.
+4. Generate two independent random secrets. `AUTH_HMAC_SECRET` must be a long random string. `ENCRYPTION_KEY_B64` must be Base64 encoding of exactly 32 random bytes.
+5. From this directory, set the secrets (the values are entered locally and are not committed):
    ```sh
    npx wrangler secret put AUTH_HMAC_SECRET
    npx wrangler secret put ENCRYPTION_KEY_B64
    ```
-5. Deploy:
+6. Deploy:
    ```sh
    npx wrangler deploy
    ```
-6. Check `https://WORKER-NAME.workers.dev/health`. It should return `{"ok":true}`.
+7. Check `https://WORKER-NAME.workers.dev/health`. It should return `{"ok":true}`.
 
 Generate suitable values on a trusted machine:
 
@@ -77,3 +78,6 @@ The installer integration is deliberately a separate step: it must create and pr
 
 
 The `CERT_STORE_LIMITER` binding is configured in `wrangler.toml`. Its `namespace_id` must be unique within your Cloudflare account. The default threshold is 10 requests per minute for each client IP and API path; Cloudflare documents that this limit is approximate and separately enforced at each edge location. <https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/>
+
+
+Replay protection is enforced by the `ReplayGuard` Durable Object. Its storage transaction makes the check-and-record operation atomic. Do not remove the `REPLAY_GUARD` binding or its migration after deployment.
