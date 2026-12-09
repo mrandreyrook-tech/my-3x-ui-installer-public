@@ -58,6 +58,7 @@ const env = () => {
   const s3 = memoryS3();
   return {
     CERT_DOMAIN: "cert-test.example",
+    CERT_DOMAINS: "cert-test.example,second-test.example",
     AUTH_HMAC_SECRET: "test-only-hmac-secret-with-enough-entropy-123456",
     ENCRYPTION_KEY_B64: Buffer.alloc(32, 7).toString("base64"),
     S3_ENDPOINT: "https://s3.filebase.io",
@@ -87,8 +88,9 @@ async function makeClient() {
   return { pair, publicKey: b64url(publicRaw) };
 }
 
-async function authorize(appEnv, client) {
+async function authorize(appEnv, client, domain = appEnv.CERT_DOMAIN) {
   const challengeResponse = await request(appEnv, "POST", "/v1/challenge", {
+    domain,
     public_key: client.publicKey,
   });
   assert.equal(challengeResponse.status, 200);
@@ -231,6 +233,7 @@ test("domain challenge is consumed after successful authorization", async () => 
   const appEnv = env();
   const client = await makeClient();
   const challengeResponse = await request(appEnv, "POST", "/v1/challenge", {
+    domain: appEnv.CERT_DOMAIN,
     public_key: client.publicKey,
   });
   const challenge = await challengeResponse.json();
@@ -254,6 +257,7 @@ test("rate limiter rejects requests when the per-IP threshold is exceeded", asyn
   const appEnv = env();
   appEnv.CERT_STORE_LIMITER = { limit: async () => ({ success: false }) };
   const response = await request(appEnv, "POST", "/v1/challenge", {
+    domain: appEnv.CERT_DOMAIN,
     public_key: "A".repeat(43),
   });
   assert.equal(response.status, 429);
