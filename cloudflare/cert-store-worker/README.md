@@ -4,17 +4,26 @@ This Worker exposes a narrow API for one configured hostname. The R2 bucket is p
 
 ## Security model
 
-Every read or write requires a fresh proof that the configured hostname is served by the requesting VPS:
+Every certificate read or write requires two independent proofs:
 
-1. The installer asks the Worker for a random, short-lived challenge.
-2. The installer serves that exact value at `http://HOST/.well-known/cert-store/CHALLENGE_ID`.
-3. The installer asks the Worker to authorize the challenge.
-4. The Worker fetches that URL itself, compares the response with the stored random value, and issues a short-lived bearer token.
-5. The token can be used to read or replace the certificate object for 180 seconds.
+1. **Hostname control:** the installer requests a short-lived challenge and serves its random token at `http://HOST/.well-known/cert-store/CHALLENGE_ID`. The Worker fetches that URL itself and compares the response with the token stored in R2.
+2. **Client key possession:** before requesting the challenge, the installer creates an Ed25519 key pair. The challenge request supplies only the public key. The Worker binds that public key into the short-lived access token. Every certificate API request must then carry an Ed25519 signature made by the corresponding private key.
 
-The hostname is fixed in the Worker configuration. No endpoint accepts a caller-selected bucket key or hostname. R2 is not made public. The private key is encrypted before storage.
+The signed request message is UTF-8 text with these five lines:
 
-**Important limitation:** this is proof of current HTTP control of the configured hostname, not protection against compromise of the No-IP account, DNS, VPS, or Cloudflare account. The challenge endpoint must be reachable over public TCP/80. The Worker must be deployed only after setting the correct hostname and secrets.
+```text
+HTTP_METHOD
+URL_PATH
+UNIX_TIMESTAMP_SECONDS
+RANDOM_NONCE
+BASE64URL_SHA256_OF_REQUEST_BODY
+```
+
+For GET requests, the body is empty. The timestamp is accepted only within 60 seconds of Worker time. The access token expires after 180 seconds. A copied bearer token or an observed HTTP challenge is not sufficient to read or replace the certificate without the matching Ed25519 private key.
+
+The hostname is fixed in Worker configuration. No endpoint accepts a caller-selected bucket key or hostname. R2 is not made public. The private key is encrypted before storage.
+
+**Remaining operational risks:** the HTTP challenge is intentionally served over port 80, so an on-path attacker may observe it or cause a denial of service, but cannot use it to authenticate as the installer without the matching Ed25519 private key. The challenge endpoint has no distributed rate limiter yet; do not expose this Worker broadly or treat it as production-hardened until rate limiting and end-to-end client tests are completed. This design does not protect against compromise of the No-IP account, DNS, VPS root, or Cloudflare account.
 
 ## One-time Cloudflare setup
 
@@ -43,17 +52,25 @@ Use the hex output for `AUTH_HMAC_SECRET` and the Base64 output for `ENCRYPTION_
 
 ## API
 
-- `POST /v1/challenge` — creates a 3-minute challenge; returns `id` and `token`.
-- `POST /v1/authorize` with JSON `{"id":"..."}` — Worker checks the challenge over HTTP and returns a 3-minute bearer token.
-- `GET /v1/certificate` with `Authorization: Bearer ...` — retrieves and decrypts the stored certificate.
-- `PUT /v1/certificate` with the same authorization and JSON `{"fullchain":"...","private_key":"..." }` — encrypts and stores the certificate.
+- `POST /v1/challenge` with JSON `{"public_key":"BASE64URL_ED25519_PUBLIC_KEY"}` — creates a 3-minute challenge; returns `id`, `token`, and `expires_in`.
+- `POST /v1/authorize` with JSON `{"id":"..."}` — Worker checks the challenge over HTTP and returns a 3-minute access token bound to the submitted public key.
+- `GET /v1/certificate` with a signed request — retrieves and decrypts the stored certificate.
+- `PUT /v1/certificate` with a signed request and JSON `{"fullchain":"...","private_key":"..." }` — encrypts and stores the certificate.
 
-The installer integration is deliberately a separate step: it must serve the challenge safely on port 80, validate the restored certificate/key pair before installing them, and install an acme.sh deploy hook that updates R2 after successful renewal. Do not enable the integration until those client-side checks are implemented and tested.
+For both certificate methods, send:
+- `Authorization: Bearer ACCESS_TOKEN`
+- `X-Client-Timestamp: UNIX_SECONDS`
+- `X-Client-Nonce: RANDOM_BASE64URL_VALUE`
+- `X-Client-Signature: BASE64URL_ED25519_SIGNATURE`
+
+The signature covers the five-line message documented above. The body hash is SHA-256 encoded as unpadded base64url. The client must sign the exact request body bytes it sends.
+
+The installer integration is deliberately a separate step: it must create and protect the Ed25519 private key, serve the challenge safely on port 80, sign API requests, validate the restored certificate/key pair before installing them, and install a deploy hook that updates R2 after successful renewal. Do not enable the integration until those client-side checks are implemented and tested.
 
 ## Operational notes
 
-- The Worker does not issue or renew certificates. ACME issuance and renewal remain on the VPS using acme.sh and HTTP-01.
-- If the VPS is offline during the renewal window, acme.sh renews when its cron job next runs after the VPS comes back online.
-- Reinstalling the VPS does not require a new certificate if a valid certificate is already in R2.
+- The Worker does not issue or renew certificates. ACME issuance and renewal remain on the VPS using the existing ACME flow and HTTP-01.
+- If the VPS is offline during the renewal window, the ACME client renews when its scheduled job next runs after the VPS comes back online.
+- Reinstalling the VPS does not require a new certificate if a valid certificate is already in R2 and the new VPS can prove hostname control.
 - A lost encryption key makes the stored private key unrecoverable. Keep an offline backup.
 - No-IP DNS remains authoritative; do not change nameservers to Cloudflare for this design.
