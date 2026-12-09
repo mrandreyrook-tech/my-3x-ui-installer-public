@@ -18,14 +18,14 @@ SSH_KEY_VALUE=""
 INSTALL_ARGS=()
 while (($#)); do
   case "$1" in
-    --profile)
-      [[ $# -ge 2 ]] || die "--profile requires owner or public"
-      PROFILE="$2"
-      shift 2
-      ;;
     --ssh-key)
       [[ $# -ge 2 ]] || die "--ssh-key requires a public key"
       SSH_KEY_VALUE="$2"
+      shift 2
+      ;;
+    --profile)
+      [[ $# -ge 2 ]] || die "--profile requires owner or public"
+      PROFILE="$2"
       shift 2
       ;;
     *)
@@ -216,19 +216,9 @@ if [[ "$PROFILE" == public ]]; then
   read -r -s -p "Пароль панели [сгенерирован; Enter оставит его]: " input_value
   printf '\n'
   [[ -z "$input_value" ]] || PANEL_PASS="$input_value"
-elif [[ "$PROFILE" == owner && -z "$SSH_KEY_VALUE" ]]; then
-  read -r -p "Вставь полный SSH public key для root: " SSH_KEY_VALUE
 fi
 if [[ "$PROFILE" == owner ]]; then
-  grep -Eq '^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)) [A-Za-z0-9+/=]+' <<< "$SSH_KEY_VALUE" || die "Некорректный SSH public key."
   PANEL_PASS="1"
-fi
-if [[ "$PROFILE" == owner && -n "$SSH_KEY_VALUE" ]]; then
-  log "Смена пароля root для личного профиля."
-  log WARN "Задай новый пароль root. Ввод скрыт; пароль не записывается в журналы."
-  passwd root || die "Не удалось изменить пароль root."
-  log "Пароль root успешно изменён."
-  configure_ssh
 fi
 
 valid_port(){ [[ "$1" =~ ^[0-9]{1,5}$ ]] && (( 10#$1 >= 1 && 10#$1 <= 65535 )); }
@@ -304,6 +294,7 @@ Options:
   --test-mode         Run installation without DNS validation and certificate issuance.
   --skip-cert         Run normal installation but skip certificate issuance.
   --zerossl           Run normal installation and issue a ZeroSSL certificate via acme.sh.
+  --ssh-key KEY       Pass the SSH public key (public profile only).
   --profile public    Interactive public installation profile.
   --profile owner     Personal ROOK installation profile.
   --ssh-key KEY       Pass the SSH public key (can be placed anywhere among options).
@@ -375,8 +366,26 @@ if [[ "$CHECK_ONLY" -eq 1 ]]; then
   exit 0
 fi
 
+
 require_root
 check_config || die "Configuration check failed."
+
+if [[ "$PROFILE" == owner ]]; then
+  log "Получаю SSH public key из защищённого Cert Store."
+  SSH_KEY_VALUE="$(DOMAIN="$DOMAIN" CERT_STORE_URL="$CERT_STORE_URL" bash "$ROOT_DIR/modules/cert-store.sh" ssh-public-key-get)" || {
+    status=$?
+    if [[ "$status" -eq 3 ]]; then
+      die "В Cert Store ещё нет SSH public key. Сначала сохрани его командой ssh-public-key-store через тестовую VM."
+    fi
+    die "Не удалось получить SSH public key из Cert Store (код $status)."
+  }
+  grep -Eq '^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)) [A-Za-z0-9+/=]+' <<< "$SSH_KEY_VALUE" || die "Полученный из Cert Store SSH public key некорректен."
+  log "Смена пароля root для личного профиля."
+  log WARN "Задай новый пароль root. Ввод скрыт; пароль не записывается в журналы."
+  passwd root || die "Не удалось изменить пароль root."
+  log "Пароль root успешно изменён."
+  configure_ssh
+fi
 
 ZEROSSL_EMAIL=""
 ZEROSSL_EAB_KID=""
