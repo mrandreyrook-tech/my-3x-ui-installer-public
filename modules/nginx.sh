@@ -83,10 +83,17 @@ EOF
   # not issue or renew a second certificate.
   ACME_BIN="/root/.acme.sh/acme.sh"
   [[ -x "$ACME_BIN" ]] || die "Не найден acme.sh: $ACME_BIN"
+  RELOAD_CMD="nginx -t && systemctl restart x-ui && systemctl reload-or-restart nginx"
+  if [[ -n "$CERT_STORE_URL" ]]; then
+    CERT_STORE_CLIENT="/usr/local/lib/my-3x-ui-installer/cert-store.sh"
+    install -d -m 700 "$(dirname "$CERT_STORE_CLIENT")"
+    install -o root -g root -m 700 "$ROOT_DIR/modules/cert-store.sh" "$CERT_STORE_CLIENT"
+    RELOAD_CMD="(nginx -t && systemctl restart x-ui && systemctl reload-or-restart nginx && DOMAIN='$DOMAIN' CERT_STORE_URL='$CERT_STORE_URL' bash '$CERT_STORE_CLIENT' store) || logger -t my-3x-ui-cert-store 'Certificate renewal completed but R2 backup failed'"
+  fi
   "$ACME_BIN" --install-cert -d "$DOMAIN" \
     --key-file "$KEY" \
     --fullchain-file "$CERT" \
-    --reloadcmd "nginx -t && systemctl restart x-ui && systemctl reload-or-restart nginx"
+    --reloadcmd "$RELOAD_CMD"
 else
   rm -f /etc/nginx/sites-enabled/reality-decoy
 fi
