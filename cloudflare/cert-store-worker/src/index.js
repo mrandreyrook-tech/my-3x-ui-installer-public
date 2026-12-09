@@ -233,7 +233,7 @@ async function authorizeDomain(id, env) {
     return null;
   }
 
-  const url = `http://${env.CERT_DOMAIN}/.well-known/cert-store/${id}`;
+  const url = `http://${env.CERT_DOMAIN}/.well-known/acme-challenge/${id}`;
   let response;
   try {
     response = await fetch(url, {
