@@ -478,6 +478,7 @@ if ! command -v x-ui >/dev/null 2>&1; then
     wait_for_apt_locks
 
     XUI_NONINTERACTIVE=1 \
+    XUI_ENABLE_FAIL2BAN=true \
     XUI_DB_TYPE=sqlite \
     XUI_USERNAME="$PANEL_USER" \
     XUI_PASSWORD="$PANEL_PASS" \
@@ -505,6 +506,21 @@ XUI_BIN="/usr/local/x-ui/x-ui"
 [[ -x "$XUI_BIN" ]] || die "Не найден бинарный файл CLI 3x-ui: $XUI_BIN"
 XUI_VERSION="$("$XUI_BIN" -v 2>&1)" || die "Не удалось определить установленную версию 3x-ui."
 log "Версия 3x-ui: $XUI_VERSION"
+
+# Enable the upstream 3x-ui IP Limit integration, not just the generic SSH jail.
+# The upstream installer configures this on fresh installs; this explicit step
+# also covers an already-installed panel, for which the upstream installer is skipped.
+XUI_CLI="$(command -v x-ui)"
+if [[ -x "$XUI_CLI" ]] && grep -Fq 'setup_fail2ban_for_lifecycle()' "$XUI_CLI"; then
+  log "Настройка встроенной интеграции 3x-ui IP Limit (Fail2ban jail 3x-ipl)."
+  if "$XUI_CLI" setup-fail2ban install; then
+    log "Интеграция 3x-ui IP Limit настроена."
+  else
+    log WARN "Не удалось автоматически настроить IP Limit. Панель продолжит работу; проверь настройку через меню x-ui → IP Limit Management."
+  fi
+else
+  log WARN "Установленная версия 3x-ui не предоставляет поддерживаемую команду setup-fail2ban. IP Limit автоматически не активирован; проверь обновление 3x-ui и меню IP Limit Management."
+fi
 
 if [[ "$ZEROSSL_MODE" -eq 1 ]]; then
   log "Установка acme.sh для выпуска сертификата ZeroSSL."
