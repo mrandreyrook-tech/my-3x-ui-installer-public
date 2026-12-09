@@ -2,6 +2,7 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const OBJECT_KEY = "certificates/domain-v1.enc";
 const CLIENT_KEY_OBJECT_KEY = "client-keys/domain-v1.enc";
+const SSH_PUBLIC_KEY_OBJECT_KEY = "ssh-public-keys/domain-v1.enc";
 const CHALLENGE_PREFIX = "challenges/";
 const TOKEN_TTL_SECONDS = 180;
 const REQUEST_CLOCK_SKEW_SECONDS = 60;
@@ -318,6 +319,71 @@ async function handleClientKey(request, env) {
   return json({ error: "Method not allowed" }, 405);
 }
 
+
+function validSshPublicKey(value) {
+  if (typeof value !== "string" || value.length < 40 || value.length > 16384 || value.includes("\r")) return false;
+  const lines = value.trim().split("\n");
+  if (lines.length !== 1) return false;
+  const match = lines[0].match(/^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp256|ecdsa-sha2-nistp384|ecdsa-sha2-nistp521) ([A-Za-z0-9+/]+={0,2})(?: [^\r\n]*)?$/);
+  if (!match) return false;
+  try {
+    const blob = Uint8Array.from(atob(match[2]), c => c.charCodeAt(0));
+    if (blob.length < 8) return false;
+    const typeLength = (blob[0] * 0x1000000) + (blob[1] * 0x10000) + (blob[2] * 0x100) + blob[3];
+    if (typeLength < 1 || typeLength > 128 || typeLength + 4 > blob.length) return false;
+    const type = decoder.decode(blob.slice(4, 4 + typeLength));
+    return type === match[1];
+  } catch { return false; }
+}
+
+async function handleSshPublicKey(request, env) {
+  const tokenData = await verifyAccessToken(request, env);
+  if (!tokenData) return json({ error: "Domain proof required" }, 403);
+
+  const bodyBytes = request.method === "PUT" ? await request.arrayBuffer() : new ArrayBuffer(0);
+  if (bodyBytes.byteLength > 20000) return json({ error: "Request too large" }, 413);
+  if (!(await verifyClientSignature(request, tokenData, bodyBytes))) {
+    return json({ error: "Valid client signature required" }, 403);
+  }
+  const nonce = request.headers.get("x-client-nonce") || "";
+  if (!(await consumeRequestNonce(env, tokenData.public_key, nonce))) {
+    return json({ error: "Request nonce has already been used" }, 409);
+  }
+
+  if (request.method === "GET") {
+    const object = await s3Get(env, SSH_PUBLIC_KEY_OBJECT_KEY);
+    if (!object) return json({ error: "SSH public key not found" }, 404);
+    try {
+      const value = await decryptCertificate(object, env);
+      if (value?.domain !== env.CERT_DOMAIN || !validSshPublicKey(value.authorized_key)) {
+        throw new Error("Invalid SSH public key record");
+      }
+      return json({ domain: value.domain, authorized_key: value.authorized_key });
+    } catch {
+      return json({ error: "Stored SSH public key cannot be decrypted or is invalid" }, 500);
+    }
+  }
+
+  if (request.method === "PUT") {
+    let body;
+    try { body = JSON.parse(decoder.decode(bodyBytes)); }
+    catch { return json({ error: "Invalid JSON" }, 400); }
+    if (body?.domain !== env.CERT_DOMAIN || !validSshPublicKey(body?.authorized_key)) {
+      return json({ error: "Invalid SSH public key record" }, 400);
+    }
+    const existing = await s3Get(env, SSH_PUBLIC_KEY_OBJECT_KEY);
+    if (existing) return json({ error: "SSH public key already exists; refusing overwrite" }, 409);
+    const encrypted = await encryptCertificate({
+      domain: env.CERT_DOMAIN,
+      authorized_key: body.authorized_key.trim(),
+      stored_at: new Date().toISOString(),
+    }, env);
+    await s3Put(env, SSH_PUBLIC_KEY_OBJECT_KEY, encrypted);
+    return json({ stored: true });
+  }
+  return json({ error: "Method not allowed" }, 405);
+}
+
 async function handleCertificate(request, env) {
   const tokenData = await verifyAccessToken(request, env);
   if (!tokenData) return json({ error: "Domain proof required" }, 403);
@@ -367,7 +433,7 @@ export default {
     const url = new URL(request.url);
     if (url.pathname === "/health" && request.method === "GET") return json({ ok: true });
 
-    const protectedPath = ["/v1/challenge", "/v1/authorize", "/v1/certificate", "/v1/client-key"].includes(url.pathname);
+    const protectedPath = ["/v1/challenge", "/v1/authorize", "/v1/certificate", "/v1/client-key", "/v1/ssh-public-key"].includes(url.pathname);
     if (protectedPath) {
       if (!env.CERT_STORE_LIMITER) return json({ error: "Rate limiter is not configured" }, 503);
       const ip = request.headers.get("cf-connecting-ip") || "unknown";
@@ -387,6 +453,7 @@ export default {
           json({ error: "Domain proof failed or expired" }, 403);
       }
       if (url.pathname === "/v1/client-key") return await handleClientKey(request, env);
+      if (url.pathname === "/v1/ssh-public-key") return await handleSshPublicKey(request, env);
       if (url.pathname === "/v1/certificate") return await handleCertificate(request, env);
       return json({ error: "Not found" }, 404);
     } catch (error) {
