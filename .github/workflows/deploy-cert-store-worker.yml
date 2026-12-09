@@ -1,0 +1,38 @@
+name: Deploy certificate store Worker
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "cloudflare/cert-store-worker/**"
+      - ".github/workflows/deploy-cert-store-worker.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-cert-store-worker
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate Worker JavaScript
+        run: node --check cloudflare/cert-store-worker/src/index.js
+
+      - name: Test certificate store Worker
+        run: node --test cloudflare/cert-store-worker/test/worker.test.mjs
+
+      - name: Deploy to Cloudflare
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: cloudflare/cert-store-worker
+          command: deploy
