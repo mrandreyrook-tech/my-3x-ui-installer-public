@@ -1,9 +1,23 @@
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
-const OBJECT_KEY = "certificates/domain-v1.enc";
-const CLIENT_KEY_OBJECT_KEY = "client-keys/domain-v1.enc";
-const SSH_PUBLIC_KEY_OBJECT_KEY = "ssh-public-keys/domain-v1.enc";
 const CHALLENGE_PREFIX = "challenges/";
+
+function allowedDomains(env) {
+  const configured = env.CERT_DOMAINS || env.CERT_DOMAIN || "";
+  return [...new Set(configured.split(",").map((value) => value.trim().toLowerCase()).filter(Boolean))];
+}
+
+function validDomain(domain, env) {
+  return typeof domain === "string" && allowedDomains(env).includes(domain.toLowerCase());
+}
+
+function domainObjectKey(prefix, domain, env) {
+  // Keep the original primary-domain object names so existing backups remain readable.
+  const primary = (env.CERT_DOMAIN || "").toLowerCase();
+  return domain.toLowerCase() === primary
+    ? `${prefix}/domain-v1.enc`
+    : `${prefix}/${domain.toLowerCase()}/domain-v1.enc`;
+}
 const TOKEN_TTL_SECONDS = 180;
 const REQUEST_CLOCK_SKEW_SECONDS = 60;
 
@@ -65,7 +79,7 @@ async function verifyAccessToken(request, env) {
   if (diff !== 0) return null;
   try {
     const data = JSON.parse(decoder.decode(fromB64url(payload)));
-    if (data.domain !== env.CERT_DOMAIN ||
+    if (!validDomain(data.domain, env) ||
         typeof data.public_key !== "string" ||
         fromB64url(data.public_key).byteLength !== 32 ||
         !Number.isInteger(data.exp) ||
@@ -204,6 +218,7 @@ async function createChallenge(request, env) {
   let body;
   try { body = await request.json(); } catch { return json({ error: "Invalid JSON" }, 400); }
   if (JSON.stringify(body).length > 4096) return json({ error: "Request too large" }, 413);
+  if (!validDomain(body?.domain, env)) return json({ error: "Unsupported domain" }, 400);
   let publicKey;
   try {
     publicKey = fromB64url(body?.public_key);
@@ -217,6 +232,7 @@ async function createChallenge(request, env) {
   await s3Put(env, CHALLENGE_PREFIX + id, JSON.stringify({
     token,
     public_key: body.public_key,
+    domain: body.domain.toLowerCase(),
     expires: Date.now() + TOKEN_TTL_SECONDS * 1000,
   }));
   return json({ id, token, expires_in: TOKEN_TTL_SECONDS });
@@ -233,7 +249,9 @@ async function authorizeDomain(id, env) {
     return null;
   }
 
-  const url = `http://${env.CERT_DOMAIN}/.well-known/acme-challenge/${id}`;
+  if (!validDomain(challenge.domain, env)) return null;
+  const domain = challenge.domain.toLowerCase();
+  const url = `http://${domain}/.well-known/acme-challenge/${id}`;
   let response;
   try {
     response = await fetch(url, {
@@ -248,7 +266,7 @@ async function authorizeDomain(id, env) {
   if (response.status !== 200 || (await response.text()).trim() !== challenge.token) return null;
 
   await s3Delete(env, key);
-  return issueAccessToken(env.CERT_DOMAIN, challenge.public_key, env.AUTH_HMAC_SECRET);
+  return issueAccessToken(domain, challenge.public_key, env.AUTH_HMAC_SECRET);
 }
 
 
@@ -279,7 +297,7 @@ async function handleClientKey(request, env) {
   }
 
   if (request.method === "GET") {
-    const object = await s3Get(env, CLIENT_KEY_OBJECT_KEY);
+    const object = await s3Get(env, domainObjectKey("client-keys", tokenData.domain, env));
     if (!object) return json({ error: "Client key not found" }, 404);
     try {
       const value = await decryptCertificate(object, env);
@@ -304,7 +322,7 @@ async function handleClientKey(request, env) {
         !(await validateClientKeyPair(body.private_key, body.public_key))) {
       return json({ error: "Invalid client key record" }, 400);
     }
-    const existing = await s3Get(env, CLIENT_KEY_OBJECT_KEY);
+    const existing = await s3Get(env, domainObjectKey("client-keys", tokenData.domain, env));
     if (existing) return json({ error: "Client key already exists; refusing overwrite" }, 409);
     const encrypted = await encryptCertificate({
       domain: tokenData.domain,
@@ -312,7 +330,7 @@ async function handleClientKey(request, env) {
       public_key: body.public_key,
       stored_at: new Date().toISOString(),
     }, env);
-    await s3Put(env, CLIENT_KEY_OBJECT_KEY, encrypted);
+    await s3Put(env, domainObjectKey("client-keys", tokenData.domain, env), encrypted);
     return json({ stored: true });
   }
 
@@ -351,11 +369,11 @@ async function handleSshPublicKey(request, env) {
   }
 
   if (request.method === "GET") {
-    const object = await s3Get(env, SSH_PUBLIC_KEY_OBJECT_KEY);
+    const object = await s3Get(env, domainObjectKey("ssh-public-keys", tokenData.domain, env));
     if (!object) return json({ error: "SSH public key not found" }, 404);
     try {
       const value = await decryptCertificate(object, env);
-      if (value?.domain !== env.CERT_DOMAIN || !validSshPublicKey(value.authorized_key)) {
+      if (value?.domain !== tokenData.domain || !validSshPublicKey(value.authorized_key)) {
         throw new Error("Invalid SSH public key record");
       }
       return json({ domain: value.domain, authorized_key: value.authorized_key });
@@ -368,17 +386,17 @@ async function handleSshPublicKey(request, env) {
     let body;
     try { body = JSON.parse(decoder.decode(bodyBytes)); }
     catch { return json({ error: "Invalid JSON" }, 400); }
-    if (body?.domain !== env.CERT_DOMAIN || !validSshPublicKey(body?.authorized_key)) {
+    if (body?.domain !== tokenData.domain || !validSshPublicKey(body?.authorized_key)) {
       return json({ error: "Invalid SSH public key record" }, 400);
     }
-    const existing = await s3Get(env, SSH_PUBLIC_KEY_OBJECT_KEY);
+    const existing = await s3Get(env, domainObjectKey("ssh-public-keys", tokenData.domain, env));
     if (existing) return json({ error: "SSH public key already exists; refusing overwrite" }, 409);
     const encrypted = await encryptCertificate({
       domain: env.CERT_DOMAIN,
       authorized_key: body.authorized_key.trim(),
       stored_at: new Date().toISOString(),
     }, env);
-    await s3Put(env, SSH_PUBLIC_KEY_OBJECT_KEY, encrypted);
+    await s3Put(env, domainObjectKey("ssh-public-keys", tokenData.domain, env), encrypted);
     return json({ stored: true });
   }
   return json({ error: "Method not allowed" }, 405);
@@ -399,7 +417,7 @@ async function handleCertificate(request, env) {
   }
 
   if (request.method === "GET") {
-    const object = await s3Get(env, OBJECT_KEY);
+    const object = await s3Get(env, domainObjectKey("certificates", tokenData.domain, env));
     if (!object) return json({ error: "Certificate not found" }, 404);
     try { return json(await decryptCertificate(object, env)); }
     catch { return json({ error: "Stored certificate cannot be decrypted" }, 500); }
@@ -419,7 +437,7 @@ async function handleCertificate(request, env) {
       private_key: body.private_key,
       stored_at: new Date().toISOString(),
     }, env);
-    await s3Put(env, OBJECT_KEY, encrypted);
+    await s3Put(env, domainObjectKey("certificates", tokenData.domain, env), encrypted);
     return json({ stored: true });
   }
   return json({ error: "Method not allowed" }, 405);
@@ -427,7 +445,7 @@ async function handleCertificate(request, env) {
 
 export default {
   async fetch(request, env) {
-    if (!env.S3_BUCKET || !env.S3_ACCESS_KEY_ID || !env.S3_SECRET_ACCESS_KEY || !env.CERT_DOMAIN || !env.AUTH_HMAC_SECRET || !env.ENCRYPTION_KEY_B64 || !env.REPLAY_GUARD || !env.CERT_STORE_LIMITER) {
+    if (!env.S3_BUCKET || !env.S3_ACCESS_KEY_ID || !env.S3_SECRET_ACCESS_KEY || !allowedDomains(env).length || !env.AUTH_HMAC_SECRET || !env.ENCRYPTION_KEY_B64 || !env.REPLAY_GUARD || !env.CERT_STORE_LIMITER) {
       return json({ error: "Worker is not configured" }, 503);
     }
     const url = new URL(request.url);
