@@ -106,24 +106,38 @@ a{color:inherit;text-decoration:none}
 <div class="overlay" id="authOverlay" role="dialog" aria-modal="true"><div class="dialog auth-dialog"><div class="auth-top"><strong class="logo">ROOK<span>.</span></strong><button class="close" data-close="authOverlay">×</button></div><div class="tabs"><button class="tab active" id="loginTab" data-t="loginTab">Вход</button><button class="tab" id="registerTab" data-t="registerTab">Регистрация</button></div><form id="authForm" novalidate><label class="field" id="nameField" hidden><span data-t="name">Имя</span><input id="name" autocomplete="name"></label><label class="field"><span data-t="email">Электронная почта</span><input id="email" type="email" required autocomplete="email"></label><label class="field"><span data-t="password">Пароль</span><input id="password" type="password" required autocomplete="current-password"></label><label class="field" id="confirmField" hidden><span data-t="confirm">Повторите пароль</span><input id="confirm" type="password" autocomplete="new-password"></label><button class="submit" id="authSubmit" data-t="login" type="submit">ВОЙТИ</button><div class="message" id="authMessage"></div></form><p class="auth-note" data-t="authNote">Демонстрационный режим: это не настоящая учётная запись. Пароль не отправляется и не сохраняется.</p></div></div>
 <script>
 (()=>{'use strict';
+// 16 отдельных роликов Mixkit. Один URL на карточку: превью и плеер используют один источник.
 const sampleVideos=[
-'https://media.w3.org/2010/05/sintel/trailer.mp4',
-'https://www.w3schools.com/html/mov_bbb.mp4',
-'https://test-videos.co.uk/vids/jellyfish/mp4/h264/720/Jellyfish_720_10s_5MB.mp4'
+'https://assets.mixkit.co/videos/4998/4998-720.mp4',   // Lake landscape at sunset
+'https://assets.mixkit.co/videos/4132/4132-720.mp4',   // Alpine mountains
+'https://assets.mixkit.co/videos/32991/32991-720.mp4', // City traffic at night
+'https://assets.mixkit.co/videos/4765/4765-720.mp4',   // Scientist in a laboratory
+'https://assets.mixkit.co/videos/41537/41537-720.mp4', // Curvy road through hills
+'https://assets.mixkit.co/videos/4075/4075-720.mp4',   // Countryside meadow
+'https://assets.mixkit.co/videos/1442/1442-720.mp4',   // City sunset timelapse
+'https://assets.mixkit.co/videos/4830/4830-720.mp4',   // Working on a laptop
+'https://assets.mixkit.co/videos/22729/22729-720.mp4', // Forest mist
+'https://assets.mixkit.co/videos/4119/4119-720.mp4',   // Sea at dusk
+'https://assets.mixkit.co/videos/41576/41576-720.mp4', // Mountain highway
+'https://assets.mixkit.co/videos/319/319-720.mp4',     // Colleagues with a phone
+'https://assets.mixkit.co/videos/18312/18312-720.mp4', // Rain ripples on water
+'https://assets.mixkit.co/videos/35899/35899-720.mp4', // Walk through a forest
+'https://assets.mixkit.co/videos/40056/40056-720.mp4', // Smartphone in use
+'https://assets.mixkit.co/videos/39767/39767-720.mp4'  // Family walking in nature
 ];
 const items=[
 {image:'photo-1500530855697-b586d89ba3ee',category:'travel',title:{ru:'Дорога к горизонту',en:'Road to the Horizon'},channel:'Travel Lab',views:'128K',duration:'18:42',video:sampleVideos[0]},
 {image:'photo-1470770841072-f978cf4d019e',category:'nature',title:{ru:'Тишина горного озера',en:'Silence of the Mountain Lake'},channel:'Wild Planet',views:'86K',duration:'12:08',video:sampleVideos[1]},
-{image:'photo-1519608487953-e999c86e7455',category:'city',title:{ru:'Ночной город с высоты',en:'Night City from Above'},channel:'Urban View',views:'214K',duration:'24:16',video:sampleVideos[0]},
-{image:'photo-1518770660439-4636190af475',category:'tech',title:{ru:'Мир современных технологий',en:'The World of Modern Technology'},channel:'Tech Inside',views:'59K',duration:'09:51',video:sampleVideos[1]},
-{image:'photo-1500534623283-312aade485b7',category:'travel',title:{ru:'Побережье, которое стоит увидеть',en:'A Coast Worth Seeing'},channel:'Around Us',views:'173K',duration:'16:30',video:sampleVideos[0]},
-{image:'photo-1470252649378-9c29740c9fa8',category:'nature',title:{ru:'Утро начинается здесь',en:'Morning Starts Here'},channel:'Slow Moments',views:'91K',duration:'07:24',video:sampleVideos[2]},
-{image:'photo-1519501025264-65ba15a82390',category:'city',title:{ru:'Большой город не спит',en:'The Big City Never Sleeps'},channel:'City Stories',views:'302K',duration:'21:05',video:sampleVideos[0]},
-{image:'photo-1519389950473-47ba0277781c',category:'tech',title:{ru:'Рабочее пространство будущего',en:'Workspace of the Future'},channel:'Digital Life',views:'44K',duration:'11:37',video:sampleVideos[1]},
-{image:'photo-1464822759023-fed622ff2c3b',category:'nature',title:{ru:'Выше облаков',en:'Above the Clouds'},channel:'Wild Planet',views:'187K',duration:'14:02',video:sampleVideos[2]},
-{image:'photo-1501785888041-af3ef285b470',category:'travel',title:{ru:'Маршрут выходного дня',en:'Weekend Getaway'},channel:'Travel Lab',views:'67K',duration:'13:19',video:sampleVideos[0]},
-{image:'photo-1519608487953-e999c86e7455',category:'city',title:{ru:'Архитектура и свет',en:'Architecture and Light'},channel:'Urban View',views:'112K',duration:'08:44',video:sampleVideos[1]},
-{image:'photo-1485827404703-89b55fcc595e',category:'tech',title:{ru:'Технологии рядом с нами',en:'Technology Around Us'},channel:'Tech Inside',views:'73K',duration:'10:12',video:sampleVideos[1]}
+{image:'photo-1519608487953-e999c86e7455',category:'city',title:{ru:'Ночной город с высоты',en:'Night City from Above'},channel:'Urban View',views:'214K',duration:'24:16',video:sampleVideos[2]},
+{image:'photo-1518770660439-4636190af475',category:'tech',title:{ru:'Мир современных технологий',en:'The World of Modern Technology'},channel:'Tech Inside',views:'59K',duration:'09:51',video:sampleVideos[3]},
+{image:'photo-1500534623283-312aade485b7',category:'travel',title:{ru:'Побережье, которое стоит увидеть',en:'A Coast Worth Seeing'},channel:'Around Us',views:'173K',duration:'16:30',video:sampleVideos[4]},
+{image:'photo-1470252649378-9c29740c9fa8',category:'nature',title:{ru:'Утро начинается здесь',en:'Morning Starts Here'},channel:'Slow Moments',views:'91K',duration:'07:24',video:sampleVideos[5]},
+{image:'photo-1519501025264-65ba15a82390',category:'city',title:{ru:'Большой город не спит',en:'The Big City Never Sleeps'},channel:'City Stories',views:'302K',duration:'21:05',video:sampleVideos[6]},
+{image:'photo-1519389950473-47ba0277781c',category:'tech',title:{ru:'Рабочее пространство будущего',en:'Workspace of the Future'},channel:'Digital Life',views:'44K',duration:'11:37',video:sampleVideos[7]},
+{image:'photo-1464822759023-fed622ff2c3b',category:'nature',title:{ru:'Выше облаков',en:'Above the Clouds'},channel:'Wild Planet',views:'187K',duration:'14:02',video:sampleVideos[8]},
+{image:'photo-1501785888041-af3ef285b470',category:'travel',title:{ru:'Маршрут выходного дня',en:'Weekend Getaway'},channel:'Travel Lab',views:'67K',duration:'13:19',video:sampleVideos[9]},
+{image:'photo-1519608487953-e999c86e7455',category:'city',title:{ru:'Архитектура и свет',en:'Architecture and Light'},channel:'Urban View',views:'112K',duration:'08:44',video:sampleVideos[10]},
+{image:'photo-1485827404703-89b55fcc595e',category:'tech',title:{ru:'Технологии рядом с нами',en:'Technology Around Us'},channel:'Tech Inside',views:'73K',duration:'10:12',video:sampleVideos[11]}
 ];
 const collections=[
 {...items[0],title:{ru:'Путешествия и открытия',en:'Travel and Discovery'}},
