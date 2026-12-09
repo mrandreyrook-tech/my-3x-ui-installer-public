@@ -16,8 +16,7 @@ umask 077
 install -d -m 700 "$STATE"
 [[ "$ACTION" == check ]] || install -d -m 700 "/root/cert/$DOMAIN"
 CLIENT_KEY="$STATE/client-ed25519.pem"
-[[ -s "$CLIENT_KEY" ]] || openssl genpkey -algorithm ED25519 -out "$CLIENT_KEY"
-chmod 600 "$CLIENT_KEY"
+KEY_MARKER="$STATE/client-ed25519.public"
 tmp="$(mktemp -d)"
 pid=""
 CHALLENGE_FILE=""
@@ -28,9 +27,124 @@ cleanup(){
 }
 trap cleanup EXIT
 b64url(){ base64 -w0 "$1" | tr '+/' '-_' | tr -d '='; }
-openssl pkey -in "$CLIENT_KEY" -pubout -outform DER -out "$tmp/pub.der"
-tail -c 32 "$tmp/pub.der" > "$tmp/pub.raw"
-PUB="$(b64url "$tmp/pub.raw")"
+public_key_for(){
+  local key_file="$1"
+  openssl pkey -in "$key_file" -pubout -outform DER -out "$tmp/pub.der"
+  tail -c 32 "$tmp/pub.der" > "$tmp/pub.raw"
+  b64url "$tmp/pub.raw"
+}
+client_key_sync(){
+  local recovery_token status candidate local_public remote_public remote_domain
+  candidate="$CLIENT_KEY"
+  [[ -s "$candidate" ]] || candidate="$tmp/client-ed25519.pem"
+
+  [[ -r /dev/tty ]] || {
+    echo "Client key is not backed up. Run cert-store.sh interactively to enter the recovery token." >&2
+    return 1
+  }
+  printf 'Cert Store recovery token (input hidden): ' >/dev/tty
+  IFS= read -r -s recovery_token </dev/tty
+  printf '\n' >/dev/tty
+  [[ "$recovery_token" =~ ^[A-Za-z0-9_-]{32,}$ ]] || {
+    unset recovery_token
+    echo "Recovery token must contain at least 32 URL-safe characters." >&2
+    return 1
+  }
+
+  if ! status="$(curl -sS --max-time 20 \
+      -H "X-Key-Recovery-Token: $recovery_token" \
+      -o "$tmp/key-response.json" -w '%{http_code}' \
+      "$CERT_STORE_URL/v1/client-key")"; then
+    unset recovery_token
+    echo "Could not contact the client-key recovery endpoint." >&2
+    return 1
+  fi
+
+  case "$status" in
+    200)
+      python3 - "$tmp/key-response.json" "$DOMAIN" "$tmp/restored-client-key.pem" "$tmp/remote-public" <<'PY'
+import json,sys
+source,domain,key_path,pub_path=sys.argv[1:]
+data=json.load(open(source))
+if data.get("domain") != domain: raise SystemExit("Stored client-key domain mismatch")
+key=data.get("private_key")
+pub=data.get("public_key")
+if not isinstance(key,str) or "-----BEGIN PRIVATE KEY-----" not in key or "-----END PRIVATE KEY-----" not in key:
+    raise SystemExit("Stored client private key is invalid")
+if not isinstance(pub,str) or len(pub) != 43:
+    raise SystemExit("Stored client public key is invalid")
+open(key_path,"w").write(key if key.endswith("\n") else key+"\n")
+open(pub_path,"w").write(pub)
+PY
+      chmod 600 "$tmp/restored-client-key.pem"
+      remote_public="$(cat "$tmp/remote-public")"
+      if [[ -s "$CLIENT_KEY" ]]; then
+        local_public="$(public_key_for "$CLIENT_KEY")"
+        [[ "$local_public" == "$remote_public" ]] || {
+          unset recovery_token
+          echo "Local Ed25519 key differs from the key stored in Filebase; refusing to replace either key." >&2
+          return 1
+        }
+      else
+        install -m 600 "$tmp/restored-client-key.pem" "$CLIENT_KEY"
+      fi
+      ;;
+    404)
+      if [[ ! -s "$candidate" ]]; then
+        openssl genpkey -algorithm ED25519 -out "$candidate"
+        chmod 600 "$candidate"
+      fi
+      local_public="$(public_key_for "$candidate")"
+      python3 - "$tmp/key-upload.json" "$DOMAIN" "$candidate" "$local_public" <<'PY'
+import json,sys
+path,domain,key_file,pub=sys.argv[1:]
+with open(path,"w") as out:
+    json.dump({"domain":domain,"private_key":open(key_file).read(),"public_key":pub},out,separators=(",",":"))
+PY
+      if ! status="$(curl -sS --max-time 20 \
+          -H "X-Key-Recovery-Token: $recovery_token" \
+          -H 'Content-Type: application/json' \
+          --data-binary @"$tmp/key-upload.json" \
+          -o "$tmp/key-upload-response.json" -w '%{http_code}' \
+          "$CERT_STORE_URL/v1/client-key")"; then
+        unset recovery_token
+        echo "Could not save the new Ed25519 client key to Filebase." >&2
+        return 1
+      fi
+      if [[ "$status" != 201 ]]; then
+        unset recovery_token
+        echo "Client-key backup failed (HTTP $status); local installation will not continue." >&2
+        return 1
+      fi
+      [[ "$candidate" == "$CLIENT_KEY" ]] || install -m 600 "$candidate" "$CLIENT_KEY"
+      remote_public="$local_public"
+      echo "New Ed25519 client key created and encrypted backup saved to Filebase."
+      ;;
+    *)
+      unset recovery_token
+      echo "Client-key recovery failed (HTTP $status); refusing to generate a different identity." >&2
+      return 1
+      ;;
+  esac
+
+  printf '%s\n' "$remote_public" > "$KEY_MARKER"
+  chmod 600 "$KEY_MARKER"
+  unset recovery_token
+  if [[ "$status" == 200 ]]; then
+    echo "Existing Ed25519 client key restored/verified from Filebase."
+  fi
+}
+if [[ ! -s "$CLIENT_KEY" || ! -s "$KEY_MARKER" ]]; then
+  client_key_sync
+else
+  PUB="$(public_key_for "$CLIENT_KEY")"
+  [[ "$(cat "$KEY_MARKER")" == "$PUB" ]] || {
+    echo "Local Ed25519 key does not match its backup marker; refusing to continue." >&2
+    exit 1
+  }
+fi
+chmod 600 "$CLIENT_KEY"
+PUB="$(public_key_for "$CLIENT_KEY")"
 
 serve_challenge(){
   local id="$1" token="$2"
