@@ -88,7 +88,7 @@ bash /root/port-sync.sh
 Запусти установщик:
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/mrandreyrook-tech/my-3x-ui-installer-public/zerossl/bootstrap.sh) --zerossl
+bash <(curl -fsSL https://raw.githubusercontent.com/mrandreyrook-tech/my-3x-ui-installer-public/main/bootstrap.sh)
 ```
 
 Установщик запросит email аккаунта ZeroSSL, EAB KID и EAB HMAC Key. HMAC Key вводится скрыто и не выводится в журнал. Не отправляй эти значения в чат и не сохраняй их в репозитории. После регистрации acme.sh сохранит данные ACME-аккаунта на VPS с правами root.
@@ -110,6 +110,22 @@ bash <(curl -fsSL https://raw.githubusercontent.com/mrandreyrook-tech/my-3x-ui-i
 ```bash
 source ./run-install.sh --test-mode
 ```
+
+## Резервное хранение сертификата в Cloudflare R2
+
+Основная ветка поддерживает необязательное восстановление сертификата через Cloudflare Worker и приватный R2. No-IP остаётся DNS-провайдером; переносить DNS на Cloudflare не нужно.
+
+После настройки Worker укажи его публичный адрес один раз в `config/settings.sh`:
+
+```bash
+CERT_STORE_URL="https://ИМЯ-WORKER.ТВОЙ-АККАУНТ.workers.dev"
+```
+
+Не добавляй в этот параметр секреты. Секреты шифрования и подписи хранятся только в Cloudflare Worker. Если `CERT_STORE_URL` оставить пустым, установщик работает по прежней схеме ACME без восстановления/резервирования в R2.
+
+При включённом адресе установщик сначала пытается восстановить сертификат. Если действующего сертификата нет, запускается выбранный ACME-сценарий. После успешной установки сертификат проверяется и отправляется в R2 в зашифрованном виде. Для восстановления и загрузки используется временная HTTP-проверка домена на TCP/80.
+
+**Текущий статус:** клиент и первичная интеграция добавлены, но автоматическое обновление копии в R2 после каждого последующего ACME-продления ещё не подключено. До завершения тестирования не включай эту функцию на рабочем VPS.
 
 ## Важно
 
