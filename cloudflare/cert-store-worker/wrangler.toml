@@ -17,3 +17,11 @@ namespace_id = "87312026"
 [ratelimits.simple]
 limit = 10
 period = 60
+
+[[durable_objects.bindings]]
+name = "REPLAY_GUARD"
+class_name = "ReplayGuard"
+
+[[migrations]]
+tag = "v1"
+new_classes = ["ReplayGuard"]
