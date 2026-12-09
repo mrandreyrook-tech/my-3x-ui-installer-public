@@ -265,6 +265,8 @@ check_config(){
   check test -s "$SUBSCRIPTION_THEME_FILE"
   CHECK_DESCRIPTION="port-sync.sh exists"
   check test -r "$ROOT_DIR/port-sync.sh"
+  CHECK_DESCRIPTION="modules/cert-store.sh exists"
+  check test -r "$ROOT_DIR/modules/cert-store.sh"
   CHECK_DESCRIPTION="domain is valid"
   if [[ "$DOMAIN" =~ ^([A-Za-z0-9-]+\.)+[A-Za-z]{2,}$ ]]; then check true; else check false; fi
   for module in system ssh security 3x-ui bbr nginx cron htop verify; do
@@ -440,6 +442,7 @@ systemctl enable --now fail2ban
 # The official upstream installer with no version argument selects the latest stable release.
 # Do not pass dev-latest: that is a rolling development build.
 XUI_PREEXISTING=0
+CERT_RESTORED=0
 NGINX_RESTART_REQUIRED=0
 restore_nginx_after_acme() {
   if [[ "$NGINX_RESTART_REQUIRED" -eq 1 ]]; then
@@ -463,6 +466,22 @@ if [[ "$TEST_MODE" -eq 0 && "$SKIP_CERT" -eq 0 ]]; then
       die "Порт 80 остался занят после остановки Nginx. Сертификат не запрашивался; проверь слушающие процессы."
     fi
   fi
+  if [[ -n "$CERT_STORE_URL" ]]; then
+    log INFO "Пробую восстановить сертификат из Cloudflare R2."
+    if DOMAIN="$DOMAIN" CERT_STORE_URL="$CERT_STORE_URL" bash "$ROOT_DIR/modules/cert-store.sh" restore; then
+      CERT_RESTORED=1
+      log INFO "Действующий сертификат восстановлен; повторный выпуск ACME не потребуется."
+    else
+      restore_status=$?
+      if [[ "$restore_status" -eq 3 ]]; then
+        log WARN "Сертификат не восстановлен. Продолжаю обычный сценарий выпуска ACME."
+      else
+        die "Ошибка клиента Cloudflare certificate store (код $restore_status)."
+      fi
+    fi
+  else
+    log INFO "Cloudflare certificate store отключён: CERT_STORE_URL не задан."
+  fi
 fi
 
 if ! command -v x-ui >/dev/null 2>&1; then
@@ -484,7 +503,7 @@ if ! command -v x-ui >/dev/null 2>&1; then
     XUI_PASSWORD="$PANEL_PASS" \
     XUI_PANEL_PORT="$PANEL_PORT" \
     XUI_WEB_BASE_PATH="$PANEL_BASE_PATH" \
-    XUI_SSL_MODE="$([[ "$TEST_MODE" -eq 1 || "$SKIP_CERT" -eq 1 || "$ZEROSSL_MODE" -eq 1 ]] && printf none || printf domain)" \
+    XUI_SSL_MODE="$([[ "$TEST_MODE" -eq 1 || "$SKIP_CERT" -eq 1 || "$ZEROSSL_MODE" -eq 1 || "$CERT_RESTORED" -eq 1 ]] && printf none || printf domain)" \
     XUI_DOMAIN="$DOMAIN" \
     XUI_ACME_HTTP_PORT=80 \
     bash <(curl -fsSL https://raw.githubusercontent.com/MHSanaei/3x-ui/main/install.sh)
@@ -522,7 +541,7 @@ else
   log WARN "Установленная версия 3x-ui не предоставляет поддерживаемую команду setup-fail2ban. IP Limit автоматически не активирован; проверь обновление 3x-ui и меню IP Limit Management."
 fi
 
-if [[ "$ZEROSSL_MODE" -eq 1 ]]; then
+if [[ "$ZEROSSL_MODE" -eq 1 && "$CERT_RESTORED" -eq 0 ]]; then
   log "Установка acme.sh для выпуска сертификата ZeroSSL."
   curl -fsSL https://get.acme.sh | sh -s email="$ZEROSSL_EMAIL"
   ACME_BIN="/root/.acme.sh/acme.sh"
@@ -663,6 +682,17 @@ NGINX_ARGS=()
 [[ "$PROFILE" == owner ]] && NGINX_ARGS+=(--owner)
 [[ "$TEST_MODE" -eq 1 || "$SKIP_CERT" -eq 1 ]] && NGINX_ARGS+=(--test-mode)
 bash "$ROOT_DIR/modules/nginx.sh" "${NGINX_ARGS[@]}"
+
+if [[ "$TEST_MODE" -eq 0 && "$SKIP_CERT" -eq 0 && -n "$CERT_STORE_URL" ]]; then
+  log INFO "Сохраняю проверенный сертификат в Cloudflare R2."
+  systemctl stop nginx
+  if DOMAIN="$DOMAIN" CERT_STORE_URL="$CERT_STORE_URL" bash "$ROOT_DIR/modules/cert-store.sh" store; then
+    log INFO "Резервная копия сертификата обновлена в R2."
+  else
+    log WARN "Не удалось обновить резервную копию сертификата в R2; действующий сертификат на VPS сохранён."
+  fi
+  systemctl start nginx || die "Не удалось запустить Nginx после сохранения сертификата."
+
 
 # Cron is explicitly pinned to Moscow time; do not rely on system cron's timezone behavior.
 CRON_FILE="/etc/cron.d/my-3x-ui-xray-restart"
