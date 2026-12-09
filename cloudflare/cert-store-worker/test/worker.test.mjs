@@ -329,3 +329,36 @@ test("SSH public-key endpoint rejects malformed key material", async () => {
   });
   assert.equal(response.status, 400);
 });
+
+
+test("second allowed domain uses isolated Filebase object keys", async () => {
+  const appEnv = env();
+  const client = await makeClient();
+  const token = await authorize(appEnv, client, "second-test.example");
+  const fullchain = "-----BEGIN CERTIFICATE-----\\n" + "C".repeat(120) + "\\n-----END CERTIFICATE-----";
+  const privateKey = "-----BEGIN PRIVATE KEY-----\\n" + "D".repeat(120) + "\\n-----END PRIVATE KEY-----";
+
+  const put = await signedRequest(appEnv, client, token, "PUT", "/v1/certificate", {
+    fullchain, private_key: privateKey,
+  });
+  assert.equal(put.status, 200);
+  assert.ok(appEnv.S3_OBJECTS.has("certificates/second-test.example/domain-v1.enc"));
+  assert.equal(appEnv.S3_OBJECTS.has("certificates/domain-v1.enc"), false);
+
+  const get = await signedRequest(appEnv, client, token, "GET", "/v1/certificate");
+  assert.equal(get.status, 200);
+  const restored = await get.json();
+  assert.equal(restored.domain, "second-test.example");
+  assert.equal(restored.fullchain, fullchain);
+  assert.equal(restored.private_key, privateKey);
+});
+
+test("challenge rejects a hostname outside the configured allowlist", async () => {
+  const appEnv = env();
+  const client = await makeClient();
+  const response = await request(appEnv, "POST", "/v1/challenge", {
+    domain: "not-allowed.example",
+    public_key: client.publicKey,
+  });
+  assert.equal(response.status, 400);
+});
