@@ -252,10 +252,10 @@ async function authorizeDomain(id, env) {
 
 
 async function validateClientKeyPair(privatePem, publicValue) {
-  const match = privatePem.match(/-----BEGIN PRIVATE KEY-----([\\s\\S]+?)-----END PRIVATE KEY-----/);
+  const match = privatePem.match(/-----BEGIN PRIVATE KEY-----([\s\S]+?)-----END PRIVATE KEY-----/);
   if (!match) return false;
   try {
-    const der = Uint8Array.from(atob(match[1].replace(/\\s/g, "")), c => c.charCodeAt(0));
+    const der = Uint8Array.from(atob(match[1].replace(/\s/g, "")), c => c.charCodeAt(0));
     const privateKey = await crypto.subtle.importKey("pkcs8", der, { name: "Ed25519" }, false, ["sign"]);
     const publicKey = await crypto.subtle.importKey("raw", fromB64url(publicValue), { name: "Ed25519" }, false, ["verify"]);
     const probe = crypto.getRandomValues(new Uint8Array(32));
