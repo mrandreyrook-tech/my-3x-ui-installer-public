@@ -3,6 +3,7 @@ name: Validate installer
 on:
   push:
     branches:
+      - main
       - zerossl
   pull_request:
     branches:
@@ -24,6 +25,8 @@ jobs:
           for script in install.sh run-install.sh bootstrap.sh port-sync.sh modules/*.sh lib/*.sh config/*.sh; do
             bash -n "$script"
           done
+      - name: Check Cloudflare Worker JavaScript syntax
+        run: node --check cloudflare/cert-store-worker/src/index.js
       - name: Run read-only installer checks
         shell: bash
         run: bash install.sh --check
