@@ -44,4 +44,10 @@ grep -Fq 'if [[ "$TEST_MODE" -eq 0 ]]; then' "$NGINX" ||
   fail "Nginx must skip ACME certificate deployment in test mode"
 pass "Nginx skips TLS/ACME deployment in test mode"
 
+grep -Fq 'openssl verify -purpose sslserver -verify_hostname "$DOMAIN"' "$ROOT_DIR/modules/cert-store.sh" ||
+  fail "certificate backup and restore must verify a trusted TLS chain"
+grep -Fq 'Certificate chain is not trusted by the system CA store' "$ROOT_DIR/modules/cert-store.sh" ||
+  fail "untrusted and ACME staging certificate chains must be rejected"
+pass "certificate store rejects untrusted and ACME staging chains"
+
 printf '%s\n' "Safe test-mode checks passed."
