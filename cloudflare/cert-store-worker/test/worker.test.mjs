@@ -41,7 +41,9 @@ class MemoryReplayGuard {
 
 function memoryS3() {
   const objects = new Map();
+  const requests = [];
   const fetcher = async (url, init = {}) => {
+    requests.push({ url: String(url), method: init.method, headers: init.headers });
     const u = new URL(url);
     const key = decodeURIComponent(u.pathname.split("/").slice(2).join("/"));
     if (init.method === "PUT") { objects.set(key, Buffer.from(init.body).toString()); return new Response("", { status: 200 }); }
@@ -49,7 +51,7 @@ function memoryS3() {
     if (init.method === "DELETE") { objects.delete(key); return new Response(null, { status: 204 }); }
     return new Response("Unsupported", { status: 405 });
   };
-  return { objects, fetcher };
+  return { objects, fetcher, requests };
 }
 
 const env = () => {
@@ -65,6 +67,7 @@ const env = () => {
     S3_SECRET_ACCESS_KEY: "test-secret",
     S3_OBJECTS: s3.objects,
     S3_FETCH: s3.fetcher,
+    S3_REQUESTS: s3.requests,
     CERT_STORE_LIMITER: { limit: async () => ({ success: true }) },
     REPLAY_GUARD: new MemoryReplayNamespace(),
   };
@@ -128,6 +131,17 @@ async function signedRequest(appEnv, client, token, method, path, body, override
   }), appEnv);
 }
 
+test("Filebase requests use path-style URLs and AWS SigV4", async () => {
+  const appEnv = env();
+  const response = await request(appEnv, "POST", "/v1/challenge", { public_key: "A".repeat(43) });
+  assert.equal(response.status, 200);
+  assert.equal(appEnv.S3_REQUESTS.length, 1);
+  const signed = appEnv.S3_REQUESTS[0];
+  assert.match(signed.url, /^https:\/\/s3\.filebase\.io\/rook-cert-backup\/challenges\//);
+  assert.match(signed.headers.authorization, /^AWS4-HMAC-SHA256 Credential=test-access\/\d{8}\/auto\/s3\/aws4_request,/);
+  assert.ok(signed.headers["x-amz-content-sha256"]);
+  assert.ok(signed.headers["x-amz-date"]);
+});
 test("health reports configured Worker", async () => {
   const response = await request(env(), "GET", "/health");
   assert.equal(response.status, 200);
