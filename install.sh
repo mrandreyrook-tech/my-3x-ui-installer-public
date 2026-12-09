@@ -464,7 +464,13 @@ if [[ "$TEST_MODE" -eq 0 ]]; then
   SERVER_IP="$(curl -4fsS --max-time 10 https://api.ipify.org || true)"
   DNS_IPS="$(getent ahostsv4 "$DOMAIN" | awk '{print $1}' | sort -u || true)"
   [[ -n "$SERVER_IP" && -n "$DNS_IPS" ]] || die "Не удалось получить IPv4 VPS или DNS для $DOMAIN."
-  grep -Fxq "$SERVER_IP" <<< "$DNS_IPS" || die "DNS $DOMAIN ($DNS_IPS) не указывает на IPv4 VPS ($SERVER_IP). Исправь A-запись и повтори запуск."
+  if ! grep -Fxq "$SERVER_IP" <<< "$DNS_IPS"; then
+    if [[ "$PROFILE" == owner ]]; then
+      log INFO "DNS $DOMAIN указывает на внешний reverse proxy ($DNS_IPS), а не напрямую на VM ($SERVER_IP). Продолжаю: владение доменом будет подтверждено реальным HTTP-01 challenge через настроенную маршрутизацию."
+    else
+      die "DNS $DOMAIN ($DNS_IPS) не указывает на IPv4 VPS ($SERVER_IP). Исправь A-запись и повтори запуск."
+    fi
+  fi
 fi
 
 log "Профиль: $PROFILE"

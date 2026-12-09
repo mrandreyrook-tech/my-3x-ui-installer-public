@@ -62,4 +62,9 @@ grep -Fq 'DOMAIN="$DOMAIN_ARG"' "$INSTALLER" ||
   fail "the selected owner domain must override the default domain"
 pass "owner-domain shorthand selects the personal profile and invalid stored certificates fall back to ACME"
 
+
+grep -Fq 'владение доменом будет подтверждено реальным HTTP-01 challenge' "$INSTALLER" ||
+  fail "owner profile must allow a reverse-proxied domain only with subsequent HTTP-01 proof"
+pass "owner profile supports the verified HTTP-01 reverse-proxy route used by the test VM"
+
 printf '%s\n' "Safe test-mode checks passed."
