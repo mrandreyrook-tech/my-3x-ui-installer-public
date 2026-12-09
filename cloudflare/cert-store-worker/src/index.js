@@ -178,6 +178,26 @@ function validPem(value, labels) {
   );
 }
 
+function awsEncode(value) { return encodeURIComponent(value).replace(/[!'()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase()); }
+async function hmacBytes(keyBytes, value) { const key = await crypto.subtle.importKey('raw', keyBytes, {name:'HMAC',hash:'SHA-256'}, false, ['sign']); return new Uint8Array(await crypto.subtle.sign('HMAC', key, encoder.encode(value))); }
+async function sha256Hex(value) { const d = new Uint8Array(await crypto.subtle.digest('SHA-256', value)); return Array.from(d).map(b => b.toString(16).padStart(2,'0')).join(''); }
+async function s3SigningKey(secret,date,region) { const a=await hmacBytes(encoder.encode('AWS4'+secret),date); const b=await hmacBytes(a,region); const c=await hmacBytes(b,'s3'); return hmacBytes(c,'aws4_request'); }
+async function s3Request(env,method,key,body='') {
+ const endpoint=new URL(env.S3_ENDPOINT||'https://s3.filebase.io');
+ if(endpoint.protocol!=='https:'||endpoint.username||endpoint.password||endpoint.search||endpoint.hash||!/^[a-z0-9.-]{3,63}$/.test(env.S3_BUCKET||'')) throw new Error('Invalid Filebase S3 configuration');
+ const region=env.S3_REGION||'auto'; const path='/'+awsEncode(env.S3_BUCKET)+'/'+key.split('/').map(awsEncode).join('/'); const url=new URL(endpoint.origin+path);
+ const amzDate=new Date().toISOString().replace(/[:-]|\.\d{3}/g,''); const date=amzDate.slice(0,8); const payload=typeof body==='string'?encoder.encode(body):body; const payloadHash=await sha256Hex(payload);
+ const signedHeaders='host;x-amz-content-sha256;x-amz-date'; const canonicalHeaders='host:'+url.host+'\n'+'x-amz-content-sha256:'+payloadHash+'\n'+'x-amz-date:'+amzDate+'\n';
+ const canonicalRequest=[method,url.pathname,'',canonicalHeaders,signedHeaders,payloadHash].join('\n'); const scope=date+'/'+region+'/s3/aws4_request';
+ const stringToSign=['AWS4-HMAC-SHA256',amzDate,scope,await sha256Hex(encoder.encode(canonicalRequest))].join('\n'); const signingKey=await s3SigningKey(env.S3_SECRET_ACCESS_KEY,date,region);
+ const signature=Array.from(await hmacBytes(signingKey,stringToSign)).map(b=>b.toString(16).padStart(2,'0')).join('');
+ const headers={'x-amz-date':amzDate,'x-amz-content-sha256':payloadHash,authorization:'AWS4-HMAC-SHA256 Credential='+env.S3_ACCESS_KEY_ID+'/'+scope+', SignedHeaders='+signedHeaders+', Signature='+signature}; if(method==='PUT') headers['content-type']='application/octet-stream';
+ const response=await fetch(url.toString(),{method,headers,body:method==='PUT'?payload:undefined,redirect:'manual'});
+ if(response.status===404){const e=await response.text();if(/<Code>NoSuchKey<\/Code>|<Code>NotFound<\/Code>/.test(e))return null;throw new Error('Filebase returned 404 for bucket/object');}
+ if(!response.ok)throw new Error('Filebase S3 '+method+' failed: HTTP '+response.status+' '+(await response.text()).slice(0,300)); return method==='GET'?await response.text():true;
+}
+const s3Get=(env,key)=>s3Request(env,'GET',key); const s3Put=(env,key,value)=>s3Request(env,'PUT',key,value); const s3Delete=(env,key)=>s3Request(env,'DELETE',key);
+
 async function createChallenge(request, env) {
   let body;
   try { body = await request.json(); } catch { return json({ error: "Invalid JSON" }, 400); }
@@ -192,7 +212,7 @@ async function createChallenge(request, env) {
 
   const id = randomToken(18);
   const token = randomToken(32);
-  await env.CERT_BUCKET.put(CHALLENGE_PREFIX + id, JSON.stringify({
+  await s3Put(env, CHALLENGE_PREFIX + id, JSON.stringify({
     token,
     public_key: body.public_key,
     expires: Date.now() + TOKEN_TTL_SECONDS * 1000,
@@ -203,11 +223,11 @@ async function createChallenge(request, env) {
 async function authorizeDomain(id, env) {
   if (!/^[A-Za-z0-9_-]{20,64}$/.test(id)) return null;
   const key = CHALLENGE_PREFIX + id;
-  const object = await env.CERT_BUCKET.get(key);
+  const object = await s3Get(env, key);
   if (!object) return null;
-  const challenge = await object.json();
+  const challenge = JSON.parse(object);
   if (!challenge || challenge.expires < Date.now()) {
-    await env.CERT_BUCKET.delete(key);
+    await s3Delete(env, key);
     return null;
   }
 
@@ -225,7 +245,7 @@ async function authorizeDomain(id, env) {
   }
   if (response.status !== 200 || (await response.text()).trim() !== challenge.token) return null;
 
-  await env.CERT_BUCKET.delete(key);
+  await s3Delete(env, key);
   return issueAccessToken(env.CERT_DOMAIN, challenge.public_key, env.AUTH_HMAC_SECRET);
 }
 
@@ -244,9 +264,9 @@ async function handleCertificate(request, env) {
   }
 
   if (request.method === "GET") {
-    const object = await env.CERT_BUCKET.get(OBJECT_KEY);
+    const object = await s3Get(env, OBJECT_KEY);
     if (!object) return json({ error: "Certificate not found" }, 404);
-    try { return json(await decryptCertificate(await object.text(), env)); }
+    try { return json(await decryptCertificate(object, env)); }
     catch { return json({ error: "Stored certificate cannot be decrypted" }, 500); }
   }
 
@@ -264,9 +284,7 @@ async function handleCertificate(request, env) {
       private_key: body.private_key,
       stored_at: new Date().toISOString(),
     }, env);
-    await env.CERT_BUCKET.put(OBJECT_KEY, encrypted, {
-      httpMetadata: { contentType: "application/json", cacheControl: "no-store" },
-    });
+    await s3Put(env, OBJECT_KEY, encrypted);
     return json({ stored: true });
   }
   return json({ error: "Method not allowed" }, 405);
@@ -274,7 +292,7 @@ async function handleCertificate(request, env) {
 
 export default {
   async fetch(request, env) {
-    if (!env.CERT_BUCKET || !env.CERT_DOMAIN || !env.AUTH_HMAC_SECRET || !env.ENCRYPTION_KEY_B64 || !env.REPLAY_GUARD || !env.CERT_STORE_LIMITER) {
+    if (!env.S3_BUCKET || !env.S3_ACCESS_KEY_ID || !env.S3_SECRET_ACCESS_KEY || !env.CERT_DOMAIN || !env.AUTH_HMAC_SECRET || !env.ENCRYPTION_KEY_B64 || !env.REPLAY_GUARD || !env.CERT_STORE_LIMITER) {
       return json({ error: "Worker is not configured" }, 503);
     }
     const url = new URL(request.url);
