@@ -139,7 +139,7 @@ test("challenge rejects malformed Ed25519 public key", async () => {
   assert.equal(response.status, 400);
 });
 
-test("certificate is encrypted in R2 and round-trips with a signed client", async () => {
+test("certificate is encrypted in Filebase and round-trips with a signed client", async () => {
   const appEnv = env();
   const client = await makeClient();
   const token = await authorize(appEnv, client);
