@@ -204,7 +204,7 @@ test("the same signed request nonce is rejected on replay", async () => {
   const digest = await crypto.subtle.digest("SHA-256", bodyBytes);
   const timestamp = String(Math.floor(Date.now() / 1000));
   const path = "/v1/certificate";
-  const message = ["GET", path, timestamp, nonce, b64url(digest)].join("\\n");
+  const message = ["GET", path, timestamp, nonce, b64url(digest)].join("\n");
   const signature = b64url(await crypto.subtle.sign("Ed25519", client.pair.privateKey, encoder.encode(message)));
   const headers = {
     authorization: "Bearer " + token,
