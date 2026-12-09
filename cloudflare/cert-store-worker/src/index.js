@@ -251,76 +251,45 @@ async function authorizeDomain(id, env) {
 }
 
 
-function constantTimeEqual(left, right) {
-  if (typeof left !== "string" || typeof right !== "string") return false;
-  const a = encoder.encode(left);
-  const b = encoder.encode(right);
-  let diff = a.length ^ b.length;
-  const length = Math.max(a.length, b.length);
-  for (let i = 0; i < length; i++) diff |= (a[i] || 0) ^ (b[i] || 0);
-  return diff === 0;
-}
-
-function verifyRecoveryToken(request, env) {
-  const supplied = request.headers.get("x-key-recovery-token") || "";
-  const expected = env.CLIENT_KEY_RECOVERY_TOKEN || "";
-  return expected.length >= 32 && constantTimeEqual(supplied, expected);
-}
-
-function pemBytes(value) {
-  if (typeof value !== "string" || value.length > 4096) throw new Error("Invalid private key PEM");
-  const match = value.match(/-----BEGIN PRIVATE KEY-----([\s\S]+?)-----END PRIVATE KEY-----/);
-  if (!match) throw new Error("Invalid private key PEM");
-  const compact = match[1].replace(/\s/g, "");
-  return Uint8Array.from(atob(compact), (char) => char.charCodeAt(0));
-}
-
-async function validateEd25519Pair(privatePem, publicValue) {
-  const publicBytes = fromB64url(publicValue);
-  if (publicBytes.byteLength !== 32) throw new Error("Invalid Ed25519 public key");
-  const privateKey = await crypto.subtle.importKey(
-    "pkcs8", pemBytes(privatePem), { name: "Ed25519" }, false, ["sign"]
-  );
-  const publicKey = await crypto.subtle.importKey(
-    "raw", publicBytes, { name: "Ed25519" }, false, ["verify"]
-  );
-  const challenge = crypto.getRandomValues(new Uint8Array(32));
-  const signature = await crypto.subtle.sign("Ed25519", privateKey, challenge);
-  if (!(await crypto.subtle.verify("Ed25519", publicKey, signature, challenge))) {
-    throw new Error("Ed25519 private/public key mismatch");
-  }
-}
-
 async function handleClientKey(request, env) {
-  if (!verifyRecoveryToken(request, env)) return json({ error: "Recovery token rejected" }, 403);
+  const tokenData = await verifyAccessToken(request, env);
+  if (!tokenData) return json({ error: "Domain proof required" }, 403);
+
+  const bodyBytes = request.method === "PUT" ? await request.arrayBuffer() : new ArrayBuffer(0);
+  if (bodyBytes.byteLength > 8192) return json({ error: "Request too large" }, 413);
+  if (!(await verifyClientSignature(request, tokenData, bodyBytes))) {
+    return json({ error: "Valid client signature required" }, 403);
+  }
+  const nonce = request.headers.get("x-client-nonce") || "";
+  if (!(await consumeRequestNonce(env, tokenData.public_key, nonce))) {
+    return json({ error: "Request nonce has already been used" }, 409);
+  }
 
   if (request.method === "GET") {
     const object = await s3Get(env, CLIENT_KEY_OBJECT_KEY);
     if (!object) return json({ error: "Client key not found" }, 404);
-    let value;
     try {
-      value = await decryptCertificate(object, env);
+      const value = await decryptCertificate(object, env);
       if (value?.domain !== env.CERT_DOMAIN ||
           typeof value.private_key !== "string" ||
           typeof value.public_key !== "string") throw new Error("Invalid client key record");
-      await validateEd25519Pair(value.private_key, value.public_key);
+      return json(value);
     } catch {
-      return json({ error: "Stored client key cannot be validated" }, 500);
+      return json({ error: "Stored client key cannot be decrypted" }, 500);
     }
-    return json({ domain: value.domain, private_key: value.private_key, public_key: value.public_key });
   }
 
-  if (request.method === "POST") {
-    const bodyBytes = await request.arrayBuffer();
-    if (bodyBytes.byteLength > 8192) return json({ error: "Request too large" }, 413);
+  if (request.method === "PUT") {
     let body;
     try { body = JSON.parse(decoder.decode(bodyBytes)); }
     catch { return json({ error: "Invalid JSON" }, 400); }
-    if (body?.domain !== env.CERT_DOMAIN || typeof body.private_key !== "string" ||
-        typeof body.public_key !== "string") return json({ error: "Invalid client key record" }, 400);
-    try { await validateEd25519Pair(body.private_key, body.public_key); }
-    catch { return json({ error: "Invalid Ed25519 key pair" }, 400); }
-
+    if (body?.domain !== env.CERT_DOMAIN ||
+        typeof body.private_key !== "string" ||
+        typeof body.public_key !== "string" ||
+        body.public_key !== tokenData.public_key ||
+        !validPem(body.private_key, ["PRIVATE KEY"])) {
+      return json({ error: "Invalid client key record" }, 400);
+    }
     const existing = await s3Get(env, CLIENT_KEY_OBJECT_KEY);
     if (existing) return json({ error: "Client key already exists; refusing overwrite" }, 409);
     const encrypted = await encryptCertificate({
@@ -330,7 +299,7 @@ async function handleClientKey(request, env) {
       stored_at: new Date().toISOString(),
     }, env);
     await s3Put(env, CLIENT_KEY_OBJECT_KEY, encrypted);
-    return json({ stored: true }, 201);
+    return json({ stored: true });
   }
 
   return json({ error: "Method not allowed" }, 405);
@@ -379,7 +348,7 @@ async function handleCertificate(request, env) {
 
 export default {
   async fetch(request, env) {
-    if (!env.S3_BUCKET || !env.S3_ACCESS_KEY_ID || !env.S3_SECRET_ACCESS_KEY || !env.CERT_DOMAIN || !env.AUTH_HMAC_SECRET || !env.ENCRYPTION_KEY_B64 || !env.CLIENT_KEY_RECOVERY_TOKEN || !env.REPLAY_GUARD || !env.CERT_STORE_LIMITER) {
+    if (!env.S3_BUCKET || !env.S3_ACCESS_KEY_ID || !env.S3_SECRET_ACCESS_KEY || !env.CERT_DOMAIN || !env.AUTH_HMAC_SECRET || !env.ENCRYPTION_KEY_B64 || !env.REPLAY_GUARD || !env.CERT_STORE_LIMITER) {
       return json({ error: "Worker is not configured" }, 503);
     }
     const url = new URL(request.url);
