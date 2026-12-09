@@ -137,7 +137,7 @@ async function signedRequest(appEnv, client, token, method, path, body, override
 
 test("Filebase requests use path-style URLs and AWS SigV4", async () => {
   const appEnv = env();
-  const response = await request(appEnv, "POST", "/v1/challenge", { public_key: "A".repeat(43) });
+  const response = await request(appEnv, "POST", "/v1/challenge", { domain: appEnv.CERT_DOMAIN, public_key: "A".repeat(43) });
   assert.equal(response.status, 200);
   assert.equal(appEnv.S3_REQUESTS.length, 1);
   const signed = appEnv.S3_REQUESTS[0];
@@ -153,7 +153,8 @@ test("health reports configured Worker", async () => {
 });
 
 test("challenge rejects malformed Ed25519 public key", async () => {
-  const response = await request(env(), "POST", "/v1/challenge", { public_key: "bad" });
+  const appEnv = env();
+  const response = await request(appEnv, "POST", "/v1/challenge", { domain: appEnv.CERT_DOMAIN, public_key: "bad" });
   assert.equal(response.status, 400);
 });
 
