@@ -184,7 +184,7 @@ async function sha256Hex(value) { const d = new Uint8Array(await crypto.subtle.d
 async function s3SigningKey(secret,date,region) { const a=await hmacBytes(encoder.encode('AWS4'+secret),date); const b=await hmacBytes(a,region); const c=await hmacBytes(b,'s3'); return hmacBytes(c,'aws4_request'); }
 async function s3Request(env,method,key,body='') {
  const endpoint=new URL(env.S3_ENDPOINT||'https://s3.filebase.io');
- if(endpoint.protocol!=='https:'||endpoint.username||endpoint.password||endpoint.search||endpoint.hash||!/^[a-z0-9.-]{3,63}$/.test(env.S3_BUCKET||'')) throw new Error('Invalid Filebase S3 configuration');
+ if(endpoint.protocol!=='https:'||endpoint.hostname!=='s3.filebase.io'||endpoint.port||endpoint.pathname!=='/'||endpoint.username||endpoint.password||endpoint.search||endpoint.hash||!/^[a-z0-9.-]{3,63}$/.test(env.S3_BUCKET||'')) throw new Error('Invalid Filebase S3 configuration');
  const region=env.S3_REGION||'auto'; const path='/'+awsEncode(env.S3_BUCKET)+'/'+key.split('/').map(awsEncode).join('/'); const url=new URL(endpoint.origin+path);
  const amzDate=new Date().toISOString().replace(/[:-]|\.\d{3}/g,''); const date=amzDate.slice(0,8); const payload=typeof body==='string'?encoder.encode(body):body; const payloadHash=await sha256Hex(payload);
  const signedHeaders='host;x-amz-content-sha256;x-amz-date'; const canonicalHeaders='host:'+url.host+'\n'+'x-amz-content-sha256:'+payloadHash+'\n'+'x-amz-date:'+amzDate+'\n';
