@@ -6,7 +6,7 @@ This Worker exposes a narrow API for one configured hostname. Certificate object
 
 Every certificate read or write requires two independent proofs:
 
-1. **Hostname control:** the installer requests a short-lived challenge and serves its random token at `http://HOST/.well-known/cert-store/CHALLENGE_ID`. The Worker fetches that URL itself and compares the response with the token temporarily stored in Filebase.
+1. **Hostname control:** the installer requests a short-lived challenge and serves its random token at `http://HOST/.well-known/acme-challenge/CHALLENGE_ID`. The Worker fetches that URL itself and compares the response with the token temporarily stored in Filebase.
 2. **Client key possession:** the installer creates an Ed25519 key pair. The challenge request supplies only the public key. The Worker binds that key into the short-lived access token. Every certificate API request must carry an Ed25519 signature made by the matching private key.
 
 The signed request message is five UTF-8 lines: HTTP method, URL path, Unix timestamp, random nonce, and base64url SHA-256 hash of the exact request body. The timestamp tolerance is 60 seconds; the access token expires after 180 seconds. A Durable Object atomically consumes each nonce; replays are rejected.
