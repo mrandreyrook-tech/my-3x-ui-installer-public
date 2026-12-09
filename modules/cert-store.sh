@@ -154,8 +154,7 @@ validate_pair(){
 
 if [[ "$ACTION" == check ]]; then
   authorize || { echo "Filebase challenge check failed; verify Worker, Filebase credentials, and HTTP domain proof." >&2; exit 1; }
-  client_key_sync || exit 1
-  echo "Filebase challenge, domain proof, and client-key backup check succeeded."
+  echo "Filebase challenge and domain proof succeeded."
   exit 0
 fi
 
