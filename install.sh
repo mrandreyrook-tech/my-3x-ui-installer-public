@@ -556,10 +556,17 @@ if [[ "$ZEROSSL_MODE" -eq 1 && "$CERT_RESTORED" -eq 0 ]]; then
   CERT="/root/cert/$DOMAIN/fullchain.pem"
   KEY="/root/cert/$DOMAIN/privkey.pem"
   install -d -m 700 "/root/cert/$DOMAIN"
+  ZERO_RELOAD_CMD="systemctl restart x-ui"
+  if [[ -n "$CERT_STORE_URL" ]]; then
+    CERT_STORE_CLIENT="/usr/local/lib/my-3x-ui-installer/cert-store.sh"
+    install -d -m 700 "$(dirname "$CERT_STORE_CLIENT")"
+    install -o root -g root -m 700 "$ROOT_DIR/modules/cert-store.sh" "$CERT_STORE_CLIENT"
+    ZERO_RELOAD_CMD="(systemctl restart x-ui && DOMAIN='$DOMAIN' CERT_STORE_URL='$CERT_STORE_URL' bash '$CERT_STORE_CLIENT' store) || logger -t my-3x-ui-cert-store 'ZeroSSL renewal completed but R2 backup failed'"
+  fi
   "$ACME_BIN" --install-cert -d "$DOMAIN" \
     --key-file "$KEY" \
     --fullchain-file "$CERT" \
-    --reloadcmd "systemctl restart x-ui" || die "Не удалось установить сертификат ZeroSSL в постоянные пути."
+    --reloadcmd "$ZERO_RELOAD_CMD" || die "Не удалось установить сертификат ZeroSSL в постоянные пути."
   [[ -s "$CERT" && -s "$KEY" ]] || die "После установки ZeroSSL не найдены файлы сертификата и ключа."
   if [[ "$NGINX_RESTART_REQUIRED" -eq 1 ]]; then
     log "Сертификат ZeroSSL получен. Запускаю Nginx обратно."
