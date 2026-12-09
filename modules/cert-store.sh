@@ -9,7 +9,8 @@ KEY="/root/cert/$DOMAIN/privkey.pem"
 [[ "$EUID" -eq 0 ]] || exit 1
 [[ "$ACTION" == restore || "$ACTION" == store ]] || { echo "Usage: cert-store.sh restore|store" >&2; exit 2; }
 [[ "$DOMAIN" =~ ^([A-Za-z0-9-]+\.)+[A-Za-z]{2,}$ ]] || { echo "Invalid domain" >&2; exit 2; }
-[[ "$CERT_STORE_URL" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?(/.*)?$ ]] || { echo "Certificate store disabled: set CERT_STORE_URL." >&2; exit 3; }
+[[ "$CERT_STORE_URL" =~ ^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/?$ ]] || { echo "Certificate store disabled: set a Worker HTTPS origin in CERT_STORE_URL." >&2; exit 3; }
+CERT_STORE_URL="${CERT_STORE_URL%/}"
 for c in curl openssl python3 base64 sha256sum; do command -v "$c" >/dev/null || { echo "Missing command: $c" >&2; exit 1; }; done
 umask 077
 install -d -m 700 "$STATE" "/root/cert/$DOMAIN"
