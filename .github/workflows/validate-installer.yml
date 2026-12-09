@@ -32,3 +32,6 @@ jobs:
       - name: Run read-only installer checks
         shell: bash
         run: bash install.sh --check
+      - name: Verify safe test mode cannot issue production certificates
+        shell: bash
+        run: bash tests/test-safe-mode.sh
