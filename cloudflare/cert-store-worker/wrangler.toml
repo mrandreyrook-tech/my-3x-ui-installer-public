@@ -28,4 +28,4 @@ class_name = "ReplayGuard"
 
 [[migrations]]
 tag = "v1"
-new_classes = ["ReplayGuard"]
+new_sqlite_classes = ["ReplayGuard"]
