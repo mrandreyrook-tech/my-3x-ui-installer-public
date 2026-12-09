@@ -404,7 +404,8 @@ export default {
         return token ? json({ access_token: token, expires_in: TOKEN_TTL_SECONDS }) :
           json({ error: "Domain proof failed or expired" }, 403);
       }
-      if (url.pathname === "/v1/client-key") return await handleClientKey(request, env);\n      if (url.pathname === "/v1/certificate") return await handleCertificate(request, env);
+      if (url.pathname === "/v1/client-key") return await handleClientKey(request, env);
+      if (url.pathname === "/v1/certificate") return await handleCertificate(request, env);
       return json({ error: "Not found" }, 404);
     } catch (error) {
       return json({ error: "Certificate storage backend unavailable" }, 502);
