@@ -8,3 +8,12 @@ CERT_DOMAIN = "CHANGE-ME.example"
 [[r2_buckets]]
 binding = "CERT_BUCKET"
 bucket_name = "CHANGE-ME-certificates"
+
+# Approximate per-IP limits, applied separately at each Cloudflare location.
+[[ratelimits]]
+name = "CERT_STORE_LIMITER"
+namespace_id = "87312026"
+
+[ratelimits.simple]
+limit = 10
+period = 60
