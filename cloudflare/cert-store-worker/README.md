@@ -1,6 +1,6 @@
 # Cloudflare certificate store (Filebase S3 backend)
 
-This Worker exposes a narrow API for one configured hostname. Certificate objects are stored in the private Filebase S3-compatible bucket configured by `S3_BUCKET` (the current bucket is `rook-cert-backup`). The Worker encrypts certificate and private-key contents with AES-256-GCM before uploading them. The bucket must remain private.
+This Worker exposes a narrow API for an explicit allowlist of hostnames. `CERT_DOMAINS` contains the comma-separated allowed hostnames; `CERT_DOMAIN` remains the primary hostname for backward-compatible object naming. Certificate objects are stored in the private Filebase S3-compatible bucket configured by `S3_BUCKET` (the current bucket is `rook-cert-backup`). The Worker encrypts certificate and private-key contents with AES-256-GCM before uploading them. The bucket must remain private.
 
 ## Security model
 
@@ -11,7 +11,7 @@ Every certificate read or write requires two independent proofs:
 
 The signed request message is five UTF-8 lines: HTTP method, URL path, Unix timestamp, random nonce, and base64url SHA-256 hash of the exact request body. The timestamp tolerance is 60 seconds; the access token expires after 180 seconds. A Durable Object atomically consumes each nonce; replays are rejected.
 
-The hostname and object keys are fixed by Worker code/configuration. Filebase credentials and cryptographic secrets are Worker secrets, not repository files. The TLS private key and the Ed25519 client private key are encrypted before storage. The client key uses the same hostname proof, short-lived access token, Ed25519 request signature, and replay protection as the certificate API. No additional recovery token or manual secret entry is required.
+The hostname must be in the Worker `CERT_DOMAINS` allowlist. Every challenge and short-lived token is bound to the requested hostname. Filebase objects for the primary `CERT_DOMAIN` retain their original object keys; each additional hostname receives a separate hostname-prefixed namespace, so certificate, client-key, and SSH-key records cannot overwrite another hostname's records. Filebase credentials and cryptographic secrets are Worker secrets, not repository files. The TLS private key and the Ed25519 client private key are encrypted before storage. The client key uses the same hostname proof, short-lived access token, Ed25519 request signature, and replay protection as the certificate API. No additional recovery token or manual secret entry is required.
 
 **Operational risks:** the HTTP challenge is served on port 80, so an on-path attacker may observe it or cause denial of service, but cannot authenticate without the installer's Ed25519 private key. Cloudflare rate limiting is approximate and separately enforced at each edge location. This design does not protect against compromise of the No-IP account, DNS, VPS root, Filebase account, or Cloudflare account.
 
@@ -56,7 +56,7 @@ Never commit secret values. Keep an offline backup of `ENCRYPTION_KEY_B64`: losi
 
 ## API
 
-- `POST /v1/challenge` with `{"public_key":"BASE64URL_ED25519_PUBLIC_KEY"}` creates a short-lived challenge.
+- `POST /v1/challenge` with `{"domain":"HOSTNAME","public_key":"BASE64URL_ED25519_PUBLIC_KEY"}` creates a short-lived challenge bound to an allowlisted hostname.
 - `POST /v1/authorize` with `{"id":"..."}` makes the Worker verify the challenge over HTTP and returns a short-lived access token bound to the public key.
 - `GET /v1/client-key` retrieves the encrypted Ed25519 client private key after signed authentication.
 - `PUT /v1/client-key` stores the first client key after signed authentication; overwriting an existing key is refused.\n- `GET /v1/certificate` retrieves and decrypts the stored certificate after signed authentication.
