@@ -392,7 +392,7 @@ async function handleSshPublicKey(request, env) {
     const existing = await s3Get(env, domainObjectKey("ssh-public-keys", tokenData.domain, env));
     if (existing) return json({ error: "SSH public key already exists; refusing overwrite" }, 409);
     const encrypted = await encryptCertificate({
-      domain: env.CERT_DOMAIN,
+      domain: tokenData.domain,
       authorized_key: body.authorized_key.trim(),
       stored_at: new Date().toISOString(),
     }, env);
@@ -432,7 +432,7 @@ async function handleCertificate(request, env) {
       return json({ error: "Invalid PEM certificate or private key" }, 400);
     }
     const encrypted = await encryptCertificate({
-      domain: env.CERT_DOMAIN,
+      domain: tokenData.domain,
       fullchain: body.fullchain,
       private_key: body.private_key,
       stored_at: new Date().toISOString(),
