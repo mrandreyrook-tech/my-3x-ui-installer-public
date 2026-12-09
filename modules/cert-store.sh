@@ -55,7 +55,7 @@ import sys
 cid, token = sys.argv[1], sys.argv[2]
 class H(BaseHTTPRequestHandler):
  def do_GET(self):
-  if self.path != "/.well-known/cert-store/" + cid:
+  if self.path != "/.well-known/acme-challenge/" + cid:
    self.send_error(404); return
   b=(token+"\n").encode()
   self.send_response(200); self.send_header("Content-Type","text/plain")
