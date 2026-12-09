@@ -23,12 +23,12 @@ For GET requests, the body is empty. The timestamp is accepted only within 60 se
 
 The hostname is fixed in Worker configuration. No endpoint accepts a caller-selected bucket key or hostname. R2 is not made public. The private key is encrypted before storage.
 
-**Remaining operational risks:** the HTTP challenge is intentionally served over port 80, so an on-path attacker may observe it or cause a denial of service, but cannot use it to authenticate as the installer without the matching Ed25519 private key. The challenge endpoint has no distributed rate limiter yet; do not expose this Worker broadly or treat it as production-hardened until rate limiting and end-to-end client tests are completed. This design does not protect against compromise of the No-IP account, DNS, VPS root, or Cloudflare account.
+**Remaining operational risks:** the HTTP challenge is intentionally served over port 80, so an on-path attacker may observe it or cause a denial of service, but cannot use it to authenticate as the installer without the matching Ed25519 private key. The Worker uses Cloudflare's Rate Limiting binding to cap each IP and API path at 10 requests per 60 seconds. This is an approximate limit applied separately at each Cloudflare location, not a strict global quota. This design does not protect against compromise of the No-IP account, DNS, VPS root, or Cloudflare account.
 
 ## One-time Cloudflare setup
 
 1. Create a private R2 bucket.
-2. Set `CERT_DOMAIN` in `wrangler.toml` to the exact No-IP hostname. Set `bucket_name` to the bucket you created.
+2. Set `CERT_DOMAIN` in `wrangler.toml` to the exact No-IP hostname. Set `bucket_name` to the bucket you created. Change the rate-limit `namespace_id` to a positive integer unique within your Cloudflare account (the repository value is only a placeholder).
 3. Generate two independent random secrets. `AUTH_HMAC_SECRET` must be a long random string. `ENCRYPTION_KEY_B64` must be Base64 encoding of exactly 32 random bytes.
 4. From this directory, set the secrets (the values are entered locally and are not committed):
    ```sh
@@ -74,3 +74,6 @@ The installer integration is deliberately a separate step: it must create and pr
 - Reinstalling the VPS does not require a new certificate if a valid certificate is already in R2 and the new VPS can prove hostname control.
 - A lost encryption key makes the stored private key unrecoverable. Keep an offline backup.
 - No-IP DNS remains authoritative; do not change nameservers to Cloudflare for this design.
+
+
+The `CERT_STORE_LIMITER` binding is configured in `wrangler.toml`. Its `namespace_id` must be unique within your Cloudflare account. The default threshold is 10 requests per minute for each client IP and API path; Cloudflare documents that this limit is approximate and separately enforced at each edge location. <https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/>
