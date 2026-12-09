@@ -7,11 +7,11 @@ STATE="/root/.local/share/my-3x-ui-cert-store"
 CERT="/root/cert/$DOMAIN/fullchain.pem"
 KEY="/root/cert/$DOMAIN/privkey.pem"
 [[ "$EUID" -eq 0 ]] || exit 1
-[[ "$ACTION" == check || "$ACTION" == restore || "$ACTION" == store ]] || { echo "Usage: cert-store.sh check|restore|store" >&2; exit 2; }
+[[ "$ACTION" == check || "$ACTION" == restore || "$ACTION" == store || "$ACTION" == ssh-public-key-store || "$ACTION" == ssh-public-key-get ]] || { echo "Usage: cert-store.sh check|restore|store|ssh-public-key-store FILE|ssh-public-key-get" >&2; exit 2; }
 [[ "$DOMAIN" =~ ^([A-Za-z0-9-]+\.)+[A-Za-z]{2,}$ ]] || { echo "Invalid domain" >&2; exit 2; }
 [[ "$CERT_STORE_URL" =~ ^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/?$ ]] || { echo "Certificate store disabled: set a Worker HTTPS origin in CERT_STORE_URL." >&2; exit 3; }
 CERT_STORE_URL="${CERT_STORE_URL%/}"
-for c in curl openssl python3 base64 sha256sum; do command -v "$c" >/dev/null || { echo "Missing command: $c" >&2; exit 1; }; done
+for c in curl openssl python3 base64 sha256sum ssh-keygen; do command -v "$c" >/dev/null || { echo "Missing command: $c" >&2; exit 1; }; done
 umask 077
 install -d -m 700 "$STATE"
 [[ "$ACTION" == check ]] || install -d -m 700 "/root/cert/$DOMAIN"
@@ -143,6 +143,56 @@ PY
   signed_request PUT /v1/client-key "$tmp/client-key-upload.json" > "$tmp/client-key-upload-response.json" || { echo "Could not save Ed25519 client key to Filebase." >&2; return 1; }
   echo "New Ed25519 client key created and encrypted backup saved to Filebase."
 }
+
+ssh_public_key_store(){
+  local source="${2:-}" key_file="$tmp/authorized_key.pub" line_count
+  [[ -n "$source" && -r "$source" ]] || { echo "Usage: cert-store.sh ssh-public-key-store FILE" >&2; return 2; }
+  tr -d '\r' < "$source" > "$key_file"
+  chmod 600 "$key_file"
+  line_count="$(grep -cvE '^[[:space:]]*(#|$)' "$key_file" || true)"
+  [[ "$line_count" -eq 1 ]] || { echo "Expected exactly one SSH public key." >&2; return 1; }
+  ssh-keygen -lf "$key_file" >/dev/null 2>&1 || { echo "Invalid SSH public-key file." >&2; return 1; }
+  local key
+  key="$(grep -vE '^[[:space:]]*(#|$)' "$key_file" | head -n1)"
+  authorize || { echo "Could not authorize SSH public-key storage." >&2; return 1; }
+  client_key_sync || return 1
+  authorize || { echo "Could not re-authorize with persistent client key." >&2; return 1; }
+  python3 - "$tmp/ssh-public-key.json" "$DOMAIN" "$key" <<'PYSSHSTORE'
+import json,sys
+path,domain,key=sys.argv[1:]
+with open(path,"w") as out:
+    json.dump({"domain":domain,"authorized_key":key},out,separators=(",",":"))
+PYSSHSTORE
+  signed_request PUT /v1/ssh-public-key "$tmp/ssh-public-key.json" > "$tmp/ssh-public-key-response.json" || {
+    echo "Could not save SSH public key to Filebase." >&2; return 1;
+  }
+  echo "SSH public key encrypted and saved to Filebase."
+}
+
+ssh_public_key_get(){
+  authorize || { echo "Could not authorize SSH public-key retrieval." >&2; return 1; }
+  client_key_sync >/dev/null || return 1
+  authorize || { echo "Could not re-authorize with persistent client key." >&2; return 1; }
+  if signed_request GET /v1/ssh-public-key > "$tmp/ssh-public-key.json"; then
+    python3 - "$tmp/ssh-public-key.json" "$DOMAIN" "$tmp/authorized_key.pub" <<'PYSSHGET'
+import json,sys
+path,domain,out=sys.argv[1:]
+data=json.load(open(path))
+key=data.get("authorized_key")
+if data.get("domain") != domain or not isinstance(key,str) or not key.strip():
+    raise SystemExit("Stored SSH public key record is invalid")
+with open(out,"w") as f: f.write(key.strip()+"\n")
+PYSSHGET
+    ssh-keygen -lf "$tmp/authorized_key.pub" >/dev/null 2>&1 || { echo "Stored SSH public key failed validation." >&2; return 1; }
+    cat "$tmp/authorized_key.pub"
+  else
+    local status=$?
+    [[ "$status" -eq 3 ]] && return 3
+    echo "Could not retrieve SSH public key from Filebase (status $status)." >&2
+    return 1
+  fi
+}
+
 validate_pair(){
   openssl x509 -in "$CERT" -noout -checkhost "$DOMAIN" >/dev/null
   openssl x509 -in "$CERT" -noout -checkend 0 >/dev/null
@@ -151,6 +201,9 @@ validate_pair(){
   b="$(openssl pkey -in "$KEY" -pubout -outform DER | sha256sum | awk '{print $1}')"
   [[ "$a" == "$b" ]] || { echo "Certificate/private key mismatch." >&2; return 1; }
 }
+
+if [[ "$ACTION" == ssh-public-key-store ]]; then ssh_public_key_store "$@"; exit $?; fi
+if [[ "$ACTION" == ssh-public-key-get ]]; then ssh_public_key_get; exit $?; fi
 
 if [[ "$ACTION" == check ]]; then
   authorize || { echo "Filebase challenge check failed; verify Worker, Filebase credentials, and HTTP domain proof." >&2; exit 1; }
