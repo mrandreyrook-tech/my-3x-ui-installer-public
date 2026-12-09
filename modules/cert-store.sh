@@ -7,13 +7,14 @@ STATE="/root/.local/share/my-3x-ui-cert-store"
 CERT="/root/cert/$DOMAIN/fullchain.pem"
 KEY="/root/cert/$DOMAIN/privkey.pem"
 [[ "$EUID" -eq 0 ]] || exit 1
-[[ "$ACTION" == restore || "$ACTION" == store ]] || { echo "Usage: cert-store.sh restore|store" >&2; exit 2; }
+[[ "$ACTION" == check || "$ACTION" == restore || "$ACTION" == store ]] || { echo "Usage: cert-store.sh check|restore|store" >&2; exit 2; }
 [[ "$DOMAIN" =~ ^([A-Za-z0-9-]+\.)+[A-Za-z]{2,}$ ]] || { echo "Invalid domain" >&2; exit 2; }
 [[ "$CERT_STORE_URL" =~ ^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/?$ ]] || { echo "Certificate store disabled: set a Worker HTTPS origin in CERT_STORE_URL." >&2; exit 3; }
 CERT_STORE_URL="${CERT_STORE_URL%/}"
 for c in curl openssl python3 base64 sha256sum; do command -v "$c" >/dev/null || { echo "Missing command: $c" >&2; exit 1; }; done
 umask 077
-install -d -m 700 "$STATE" "/root/cert/$DOMAIN"
+install -d -m 700 "$STATE"
+[[ "$ACTION" == check ]] || install -d -m 700 "/root/cert/$DOMAIN"
 CLIENT_KEY="$STATE/client-ed25519.pem"
 [[ -s "$CLIENT_KEY" ]] || openssl genpkey -algorithm ED25519 -out "$CLIENT_KEY"
 chmod 600 "$CLIENT_KEY"
@@ -101,6 +102,12 @@ validate_pair(){
   b="$(openssl pkey -in "$KEY" -pubout -outform DER | sha256sum | awk '{print $1}')"
   [[ "$a" == "$b" ]] || { echo "Certificate/private key mismatch." >&2; return 1; }
 }
+
+if [[ "$ACTION" == check ]]; then
+  authorize || { echo "Filebase challenge check failed; verify Worker, Filebase credentials, and HTTP domain proof." >&2; exit 1; }
+  echo "Filebase challenge write/read/delete and domain proof succeeded."
+  exit 0
+fi
 
 if [[ "$ACTION" == restore ]]; then
   authorize || { echo "Certificate store authorization failed; refusing silent ACME fallback." >&2; exit 1; }
