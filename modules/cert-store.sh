@@ -16,7 +16,6 @@ umask 077
 install -d -m 700 "$STATE"
 [[ "$ACTION" == check ]] || install -d -m 700 "/root/cert/$DOMAIN"
 CLIENT_KEY="$STATE/client-ed25519.pem"
-KEY_MARKER="$STATE/client-ed25519.public"
 tmp="$(mktemp -d)"
 pid=""
 CHALLENGE_FILE=""
@@ -33,115 +32,9 @@ public_key_for(){
   tail -c 32 "$tmp/pub.der" > "$tmp/pub.raw"
   b64url "$tmp/pub.raw"
 }
-client_key_sync(){
-  local recovery_token status candidate local_public remote_public remote_domain
-  candidate="$CLIENT_KEY"
-  [[ -s "$candidate" ]] || candidate="$tmp/client-ed25519.pem"
-
-  [[ -r /dev/tty ]] || {
-    echo "Client key is not backed up. Run cert-store.sh interactively to enter the recovery token." >&2
-    return 1
-  }
-  printf 'Cert Store recovery token (input hidden): ' >/dev/tty
-  IFS= read -r -s recovery_token </dev/tty
-  printf '\n' >/dev/tty
-  [[ "$recovery_token" =~ ^[A-Za-z0-9_-]{32,}$ ]] || {
-    unset recovery_token
-    echo "Recovery token must contain at least 32 URL-safe characters." >&2
-    return 1
-  }
-
-  if ! status="$(curl -sS --max-time 20 \
-      -H "X-Key-Recovery-Token: $recovery_token" \
-      -o "$tmp/key-response.json" -w '%{http_code}' \
-      "$CERT_STORE_URL/v1/client-key")"; then
-    unset recovery_token
-    echo "Could not contact the client-key recovery endpoint." >&2
-    return 1
-  fi
-
-  case "$status" in
-    200)
-      python3 - "$tmp/key-response.json" "$DOMAIN" "$tmp/restored-client-key.pem" "$tmp/remote-public" <<'PY'
-import json,sys
-source,domain,key_path,pub_path=sys.argv[1:]
-data=json.load(open(source))
-if data.get("domain") != domain: raise SystemExit("Stored client-key domain mismatch")
-key=data.get("private_key")
-pub=data.get("public_key")
-if not isinstance(key,str) or "-----BEGIN PRIVATE KEY-----" not in key or "-----END PRIVATE KEY-----" not in key:
-    raise SystemExit("Stored client private key is invalid")
-if not isinstance(pub,str) or len(pub) != 43:
-    raise SystemExit("Stored client public key is invalid")
-open(key_path,"w").write(key if key.endswith("\n") else key+"\n")
-open(pub_path,"w").write(pub)
-PY
-      chmod 600 "$tmp/restored-client-key.pem"
-      remote_public="$(cat "$tmp/remote-public")"
-      if [[ -s "$CLIENT_KEY" ]]; then
-        local_public="$(public_key_for "$CLIENT_KEY")"
-        [[ "$local_public" == "$remote_public" ]] || {
-          unset recovery_token
-          echo "Local Ed25519 key differs from the key stored in Filebase; refusing to replace either key." >&2
-          return 1
-        }
-      else
-        install -m 600 "$tmp/restored-client-key.pem" "$CLIENT_KEY"
-      fi
-      ;;
-    404)
-      if [[ ! -s "$candidate" ]]; then
-        openssl genpkey -algorithm ED25519 -out "$candidate"
-        chmod 600 "$candidate"
-      fi
-      local_public="$(public_key_for "$candidate")"
-      python3 - "$tmp/key-upload.json" "$DOMAIN" "$candidate" "$local_public" <<'PY'
-import json,sys
-path,domain,key_file,pub=sys.argv[1:]
-with open(path,"w") as out:
-    json.dump({"domain":domain,"private_key":open(key_file).read(),"public_key":pub},out,separators=(",",":"))
-PY
-      if ! status="$(curl -sS --max-time 20 \
-          -H "X-Key-Recovery-Token: $recovery_token" \
-          -H 'Content-Type: application/json' \
-          --data-binary @"$tmp/key-upload.json" \
-          -o "$tmp/key-upload-response.json" -w '%{http_code}' \
-          "$CERT_STORE_URL/v1/client-key")"; then
-        unset recovery_token
-        echo "Could not save the new Ed25519 client key to Filebase." >&2
-        return 1
-      fi
-      if [[ "$status" != 201 ]]; then
-        unset recovery_token
-        echo "Client-key backup failed (HTTP $status); local installation will not continue." >&2
-        return 1
-      fi
-      [[ "$candidate" == "$CLIENT_KEY" ]] || install -m 600 "$candidate" "$CLIENT_KEY"
-      remote_public="$local_public"
-      echo "New Ed25519 client key created and encrypted backup saved to Filebase."
-      ;;
-    *)
-      unset recovery_token
-      echo "Client-key recovery failed (HTTP $status); refusing to generate a different identity." >&2
-      return 1
-      ;;
-  esac
-
-  printf '%s\n' "$remote_public" > "$KEY_MARKER"
-  chmod 600 "$KEY_MARKER"
-  unset recovery_token
-  if [[ "$status" == 200 ]]; then
-    echo "Existing Ed25519 client key restored/verified from Filebase."
-  fi
-}
-if [[ ! -s "$CLIENT_KEY" || ! -s "$KEY_MARKER" ]]; then
-  client_key_sync
-else
-  PUB="$(public_key_for "$CLIENT_KEY")"
-  [[ "$(cat "$KEY_MARKER")" == "$PUB" ]] || {
-    echo "Local Ed25519 key does not match its backup marker; refusing to continue." >&2
-    exit 1
-  }
+if [[ ! -s "$CLIENT_KEY" ]]; then
+  openssl genpkey -algorithm ED25519 -out "$CLIENT_KEY"
+  chmod 600 "$CLIENT_KEY"
 fi
 chmod 600 "$CLIENT_KEY"
 PUB="$(public_key_for "$CLIENT_KEY")"
@@ -208,6 +101,48 @@ signed_request(){
   [[ "$http_code" =~ ^2[0-9][0-9]$ ]] || { echo "Certificate store HTTP error: $http_code" >&2; return 1; }
   cat "$tmp/http-body"
 }
+
+client_key_sync(){
+  local status remote_public current_public
+  if signed_request GET /v1/client-key > "$tmp/client-key.json"; then
+    python3 - "$tmp/client-key.json" "$DOMAIN" "$tmp/restored-client-key.pem" "$tmp/restored-public" <<'PY'
+import json,sys
+source,domain,key_path,pub_path=sys.argv[1:]
+data=json.load(open(source))
+if data.get("domain") != domain: raise SystemExit("Stored client-key domain mismatch")
+key=data.get("private_key")
+pub=data.get("public_key")
+if not isinstance(key,str) or "-----BEGIN PRIVATE KEY-----" not in key or "-----END PRIVATE KEY-----" not in key:
+    raise SystemExit("Stored client private key is invalid")
+if not isinstance(pub,str) or len(pub) != 43:
+    raise SystemExit("Stored client public key is invalid")
+open(key_path,"w").write(key if key.endswith("\n") else key+"\n")
+open(pub_path,"w").write(pub)
+PY
+    chmod 600 "$tmp/restored-client-key.pem"
+    remote_public="$(cat "$tmp/restored-public")"
+    current_public="$(public_key_for "$CLIENT_KEY")"
+    if [[ "$current_public" != "$remote_public" ]]; then
+      install -m 600 "$tmp/restored-client-key.pem" "$CLIENT_KEY"
+      PUB="$(public_key_for "$CLIENT_KEY")"
+      [[ "$PUB" == "$remote_public" ]] || { echo "Restored Ed25519 key verification failed." >&2; return 1; }
+      authorize || { echo "Could not re-authorize with restored client key." >&2; return 1; }
+    fi
+    echo "Existing Ed25519 client key restored/verified from Filebase."
+    return 0
+  else
+    status=$?
+    [[ "$status" -eq 3 ]] || { echo "Could not read client key from Filebase (request failed, status $status)." >&2; return 1; }
+  fi
+  python3 - "$tmp/client-key-upload.json" "$DOMAIN" "$CLIENT_KEY" "$PUB" <<'PY'
+import json,sys
+path,domain,key_file,pub=sys.argv[1:]
+with open(path,"w") as out:
+    json.dump({"domain":domain,"private_key":open(key_file).read(),"public_key":pub},out,separators=(",",":"))
+PY
+  signed_request PUT /v1/client-key "$tmp/client-key-upload.json" > "$tmp/client-key-upload-response.json" || { echo "Could not save Ed25519 client key to Filebase." >&2; return 1; }
+  echo "New Ed25519 client key created and encrypted backup saved to Filebase."
+}
 validate_pair(){
   openssl x509 -in "$CERT" -noout -checkhost "$DOMAIN" >/dev/null
   openssl x509 -in "$CERT" -noout -checkend 0 >/dev/null
@@ -219,12 +154,15 @@ validate_pair(){
 
 if [[ "$ACTION" == check ]]; then
   authorize || { echo "Filebase challenge check failed; verify Worker, Filebase credentials, and HTTP domain proof." >&2; exit 1; }
-  echo "Filebase challenge write/read/delete and domain proof succeeded."
+  client_key_sync || exit 1
+  echo "Filebase challenge, domain proof, and client-key backup check succeeded."
   exit 0
 fi
 
 if [[ "$ACTION" == restore ]]; then
   authorize || { echo "Certificate store authorization failed; refusing silent ACME fallback." >&2; exit 1; }
+  client_key_sync || exit 1
+  authorize || { echo "Could not re-authorize with the persistent client key." >&2; exit 1; }
   if signed_request GET /v1/certificate > "$tmp/result.json"; then
     :
   else
@@ -252,6 +190,8 @@ fi
 [[ -s "$CERT" && -s "$KEY" ]] || { echo "No certificate files to store." >&2; exit 3; }
 validate_pair
 authorize || { echo "Could not authorize certificate upload." >&2; exit 1; }
+client_key_sync || exit 1
+authorize || { echo "Could not re-authorize with the persistent client key." >&2; exit 1; }
 python3 - "$tmp/body.json" "$DOMAIN" "$CERT" "$KEY" <<'PY'
 import json,sys
 p,d,c,k=sys.argv[1:]
