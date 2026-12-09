@@ -295,6 +295,8 @@ Options:
   --skip-cert         Run normal installation but skip certificate issuance.
   --zerossl           Run normal installation and issue a ZeroSSL certificate via acme.sh.
   --profile public    Interactive public installation profile.
+  --profile owner     Personal ROOK installation profile.
+  --ssh-key KEY       Pass the SSH public key (can be placed anywhere among options).
   --module NAME       Run one module directly (requires root).
 
 Available modules: system, ssh, security, 3x-ui, bbr,
