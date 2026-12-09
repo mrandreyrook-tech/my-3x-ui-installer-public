@@ -4,6 +4,7 @@ compatibility_date = "2026-12-09"
 
 [vars]
 CERT_DOMAIN = "restart.sytes.net"
+CERT_DOMAINS = "restart.sytes.net,rooksite.ddns.net"
 S3_ENDPOINT = "https://s3.filebase.io"
 S3_REGION = "auto"
 S3_BUCKET = "rook-cert-backup"
