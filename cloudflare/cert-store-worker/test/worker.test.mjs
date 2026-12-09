@@ -39,22 +39,24 @@ class MemoryReplayGuard {
   }
 }
 
-class MemoryBucket {
-  constructor() { this.objects = new Map(); }
-  async put(key, value) { this.objects.set(key, String(value)); }
-  async get(key) {
-    if (!this.objects.has(key)) return null;
-    const value = this.objects.get(key);
-    return { text: async () => value, json: async () => JSON.parse(value) };
-  }
-  async delete(key) { this.objects.delete(key); }
+function memoryS3() {
+  const objects = new Map();
+  const fetcher = async (url, init = {}) => {
+    const u = new URL(url);
+    const key = decodeURIComponent(u.pathname.split("/").slice(2).join("/"));
+    if (init.method === "PUT") { objects.set(key, Buffer.from(init.body).toString()); return new Response("", { status: 200 }); }
+    if (init.method === "GET") return objects.has(key) ? new Response(objects.get(key), { status: 200 }) : new Response("<Error><Code>NoSuchKey</Code></Error>", { status: 404 });
+    if (init.method === "DELETE") { objects.delete(key); return new Response("", { status: 204 }); }
+    return new Response("Unsupported", { status: 405 });
+  };
+  return { objects, fetcher };
 }
 
-const env = () => ({
+const env = () => {\n  const s3 = memoryS3();\n  return ({
   CERT_DOMAIN: "cert-test.example",
   AUTH_HMAC_SECRET: "test-only-hmac-secret-with-enough-entropy-123456",
   ENCRYPTION_KEY_B64: Buffer.alloc(32, 7).toString("base64"),
-  CERT_BUCKET: new MemoryBucket(),
+  S3_ENDPOINT: "https://s3.filebase.io",\n  S3_REGION: "auto",\n  S3_BUCKET: "rook-cert-backup",\n  S3_ACCESS_KEY_ID: "test-access",\n  S3_SECRET_ACCESS_KEY: "test-secret",\n  S3_OBJECTS: s3.objects,\n  S3_FETCH: s3.fetcher,
   CERT_STORE_LIMITER: { limit: async () => ({ success: true }) },
   REPLAY_GUARD: new MemoryReplayNamespace(),
 });
@@ -83,7 +85,7 @@ async function authorize(appEnv, client) {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (url) => {
     const id = new URL(url).pathname.split("/").pop();
-    const stored = await appEnv.CERT_BUCKET.get("challenges/" + id);
+    const stored = await (appEnv.S3_OBJECTS.has("challenges/" + id) ? { json: async () => JSON.parse(appEnv.S3_OBJECTS.get("challenges/" + id)) } : null);
     return stored ? new Response((await stored.json()).token) : new Response("", { status: 404 });
   };
   try {
@@ -141,7 +143,7 @@ test("certificate is encrypted in R2 and round-trips with a signed client", asyn
   assert.equal(put.status, 200);
   assert.deepEqual(await put.json(), { stored: true });
 
-  const encrypted = appEnv.CERT_BUCKET.objects.get("certificates/domain-v1.enc");
+  const encrypted = appEnv.S3_OBJECTS.get("certificates/domain-v1.enc");
   assert.ok(encrypted);
   assert.equal(encrypted.includes(privateKey), false);
 
@@ -173,7 +175,7 @@ test("domain challenge is consumed after successful authorization", async () => 
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (url) => {
     const id = new URL(url).pathname.split("/").pop();
-    const stored = await appEnv.CERT_BUCKET.get("challenges/" + id);
+    const stored = await (appEnv.S3_OBJECTS.has("challenges/" + id) ? { json: async () => JSON.parse(appEnv.S3_OBJECTS.get("challenges/" + id)) } : null);
     return stored ? new Response((await stored.json()).token) : new Response("", { status: 404 });
   };
   try {
