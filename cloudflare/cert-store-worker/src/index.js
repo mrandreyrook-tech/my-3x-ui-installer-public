@@ -78,7 +78,7 @@ async function verifyClientSignature(request, tokenData, bodyBytes) {
   const timestamp = request.headers.get("x-client-timestamp") || "";
   const nonce = request.headers.get("x-client-nonce") || "";
   const signature = request.headers.get("x-client-signature") || "";
-  if (!/^\\d{10}$/.test(timestamp) || !/^[A-Za-z0-9_-]{20,100}$/.test(nonce)) return false;
+  if (!/^\d{10}$/.test(timestamp) || !/^[A-Za-z0-9_-]{20,100}$/.test(nonce)) return false;
   const now = Math.floor(Date.now() / 1000);
   if (Math.abs(now - Number(timestamp)) > REQUEST_CLOCK_SKEW_SECONDS) return false;
 
@@ -100,7 +100,7 @@ async function verifyClientSignature(request, tokenData, bodyBytes) {
     timestamp,
     nonce,
     bodyHash,
-  ].join("\\n");
+  ].join("\n");
   try {
     return await crypto.subtle.verify("Ed25519", publicKey, signatureBytes, encoder.encode(message));
   } catch {
