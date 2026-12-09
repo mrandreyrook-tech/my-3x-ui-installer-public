@@ -479,7 +479,7 @@ if [[ "$TEST_MODE" -eq 0 && "$SKIP_CERT" -eq 0 ]]; then
     fi
   fi
   if [[ -n "$CERT_STORE_URL" ]]; then
-    log INFO "Пробую восстановить сертификат из Cloudflare R2."
+    log INFO "Пробую восстановить сертификат из Filebase."
     if DOMAIN="$DOMAIN" CERT_STORE_URL="$CERT_STORE_URL" bash "$ROOT_DIR/modules/cert-store.sh" restore; then
       CERT_RESTORED=1
       log INFO "Действующий сертификат восстановлен; повторный выпуск ACME не потребуется."
@@ -573,7 +573,7 @@ if [[ "$ZEROSSL_MODE" -eq 1 && "$CERT_RESTORED" -eq 0 ]]; then
     CERT_STORE_CLIENT="/usr/local/lib/my-3x-ui-installer/cert-store.sh"
     install -d -m 700 "$(dirname "$CERT_STORE_CLIENT")"
     install -o root -g root -m 700 "$ROOT_DIR/modules/cert-store.sh" "$CERT_STORE_CLIENT"
-    ZERO_RELOAD_CMD="(systemctl restart x-ui && DOMAIN='$DOMAIN' CERT_STORE_URL='$CERT_STORE_URL' bash '$CERT_STORE_CLIENT' store) || logger -t my-3x-ui-cert-store 'ZeroSSL renewal completed but R2 backup failed'"
+    ZERO_RELOAD_CMD="(systemctl restart x-ui && DOMAIN='$DOMAIN' CERT_STORE_URL='$CERT_STORE_URL' bash '$CERT_STORE_CLIENT' store) || logger -t my-3x-ui-cert-store 'ZeroSSL renewal completed but Filebase backup failed'"
   fi
   "$ACME_BIN" --install-cert -d "$DOMAIN" \
     --key-file "$KEY" \
@@ -703,7 +703,7 @@ NGINX_ARGS=()
 bash "$ROOT_DIR/modules/nginx.sh" "${NGINX_ARGS[@]}"
 
 if [[ "$TEST_MODE" -eq 0 && "$SKIP_CERT" -eq 0 && -n "$CERT_STORE_URL" ]]; then
-  log INFO "Сохраняю проверенный сертификат в Cloudflare R2."
+  log INFO "Сохраняю проверенный сертификат в Filebase."
   if DOMAIN="$DOMAIN" CERT_STORE_URL="$CERT_STORE_URL" bash "$ROOT_DIR/modules/cert-store.sh" store; then
     log INFO "Резервная копия сертификата обновлена в R2."
   else
