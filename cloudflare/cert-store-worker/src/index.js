@@ -108,6 +108,43 @@ async function verifyClientSignature(request, tokenData, bodyBytes) {
   }
 }
 
+async function consumeRequestNonce(env, publicKey, nonce) {
+  const objectId = env.REPLAY_GUARD.idFromName(publicKey);
+  const stub = env.REPLAY_GUARD.get(objectId);
+  const response = await stub.fetch("https://replay-guard/consume", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ nonce }),
+  });
+  return response.status === 201;
+}
+
+export class ReplayGuard {
+  constructor(state) {
+    this.state = state;
+  }
+
+  async fetch(request) {
+    if (request.method !== "POST" || new URL(request.url).pathname !== "/consume") {
+      return new Response("Not found", { status: 404 });
+    }
+    let body;
+    try { body = await request.json(); } catch { return new Response("Bad request", { status: 400 }); }
+    if (typeof body?.nonce !== "string" || !/^[A-Za-z0-9_-]{20,100}$/.test(body.nonce)) {
+      return new Response("Bad nonce", { status: 400 });
+    }
+
+    const accepted = await this.state.storage.transaction(async (txn) => {
+      const key = "nonce:" + body.nonce;
+      const existing = await txn.get(key);
+      if (existing !== undefined) return false;
+      await txn.put(key, Date.now(), { expirationTtl: 120 });
+      return true;
+    });
+    return new Response(accepted ? "accepted" : "replayed", { status: accepted ? 201 : 409 });
+  }
+}
+
 async function encryptionKey(env) {
   const raw = Uint8Array.from(atob(env.ENCRYPTION_KEY_B64), (char) => char.charCodeAt(0));
   if (raw.byteLength !== 32) throw new Error("ENCRYPTION_KEY_B64 must decode to exactly 32 bytes");
@@ -200,6 +237,10 @@ async function handleCertificate(request, env) {
   if (bodyBytes.byteLength > 450000) return json({ error: "Request too large" }, 413);
   if (!(await verifyClientSignature(request, tokenData, bodyBytes))) {
     return json({ error: "Valid client signature required" }, 403);
+  }
+  const nonce = request.headers.get("x-client-nonce") || "";
+  if (!(await consumeRequestNonce(env, tokenData.public_key, nonce))) {
+    return json({ error: "Request nonce has already been used" }, 409);
   }
 
   if (request.method === "GET") {
