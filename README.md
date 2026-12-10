@@ -48,10 +48,10 @@ bash <(curl -fsSL https://raw.githubusercontent.com/mrandreyrook-tech/my-3x-ui-i
 Если SOCKS-туннель доступен на `127.0.0.1:1080`, выполни от root одну команду:
 
 ```bash
-export CERT_STORE_PROXY=socks5h://127.0.0.1:1080; bash <(curl --proxy "$CERT_STORE_PROXY" -fsSL https://raw.githubusercontent.com/mrandreyrook-tech/my-3x-ui-installer-public/main/bootstrap.sh) restart.sytes.net
+export CERT_STORE_PROXY=socks5h://127.0.0.1:1080; bash <(curl --noproxy "*" -fsSL https://raw.githubusercontent.com/mrandreyrook-tech/my-3x-ui-installer-public/main/bootstrap.sh) restart.sytes.net
 ```
 
-`bootstrap.sh` автоматически использует прокси для загрузки репозитория, upstream-установщиков, ACME и Cert Store. Входящий HTTP-01 challenge по-прежнему должен проходить через заранее настроенный reverse tunnel на TCP/80. Установщик не создаёт и не перенастраивает SSH/SOCKS-туннель.
+`CERT_STORE_PROXY` используется только запросами Cert Store к Cloudflare Worker/Filebase. Загрузка `bootstrap.sh` и архива GitHub, официальный установщик 3x-ui, APT/Ubuntu, Nginx и ACME работают напрямую, без SOCKS5. Входящий HTTP-01 challenge по-прежнему должен проходить через заранее настроенный reverse tunnel на TCP/80. Установщик не создаёт и не перенастраивает SSH/SOCKS-туннель.
 
 Эквивалентная явная форма: `--domain restart.sytes.net`. Обычный запуск без домена в команде по-прежнему выбирает публичный профиль. В личном профиле допускается DNS через reverse proxy: реальное владение доменом всё равно обязательно подтверждается HTTP-01 challenge. Это позволяет проверять установку на тестовой VM за основным VPS, если проксирование `/.well-known/acme-challenge/` на VM уже настроено.
 
