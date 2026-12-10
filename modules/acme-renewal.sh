@@ -47,7 +47,7 @@ record_row() {
 
 record_config() {
   local row="$1" key_type
-  key_type="$(awk '{print $2}' <<< "$row")"
+  key_type="$(awk '{gsub(/"/,"",$2); print $2}' <<< "$row")"
   if [[ "$key_type" == ec-* ]]; then
     printf '%s\n' "$ACME_HOME/${DOMAIN}_ecc/$DOMAIN.conf"
   else
@@ -108,7 +108,7 @@ if [[ "$ACTION" == production ]]; then
     CONFIG_FILE="$(record_config "$ROW")"
     [[ -s "$CONFIG_FILE" ]] || die "ACME-запись найдена, но конфигурация отсутствует: $CONFIG_FILE"
     CURRENT_SERVER="$(record_server "$CONFIG_FILE")"
-    KEY_TYPE="$(awk '{print $2}' <<< "$ROW")"
+    KEY_TYPE="$(awk '{gsub(/"/,"",$2); print $2}' <<< "$ROW")"
     ECC=0
     [[ "$KEY_TYPE" == ec-* ]] && ECC=1
 
@@ -127,6 +127,7 @@ if [[ "$ACTION" == production ]]; then
         "$ACME_BIN" --renew "${RENEW_ARGS[@]}" || die "Не удалось обновить production-сертификат."
       fi
       install_live_hook "$([[ "$ECC" -eq 1 ]] && printf ecc || printf rsa)"
+      "$ACME_BIN" --install-cronjob || die "Не удалось установить cron штатного acme.sh."
       log INFO "Production deploy hook зарегистрирован: $LIVE_CERT и $LIVE_KEY"
       exit 0
     else
@@ -138,6 +139,7 @@ if [[ "$ACTION" == production ]]; then
   "$ACME_BIN" --set-default-ca --server letsencrypt
   "$ACME_BIN" --issue --server letsencrypt --keylength ec-384 -d "$DOMAIN" --webroot "$WEBROOT" || die "Let's Encrypt не выдал production-сертификат. Проверь DNS, reverse proxy и доступность HTTP-01."
   install_live_hook ecc
+  "$ACME_BIN" --install-cronjob || die "Не удалось установить cron штатного acme.sh."
   log INFO "Production-сертификат установлен в $LIVE_DIR; штатное автоматическое продление и Force Renew используют production CA."
   exit 0
 fi
