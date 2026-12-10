@@ -804,8 +804,28 @@ systemctl enable --now cron
 
 # Daily owner-profile certificate backup synchronization is independent from ACME.
 if [[ "$TEST_MODE" -eq 0 && "$SKIP_CERT" -eq 0 && -n "$CERT_STORE_URL" ]]; then
-  DOMAIN="$DOMAIN" CERT_STORE_URL="$CERT_STORE_URL" CERT_STORE_PROXY="$CERT_STORE_PROXY" \
-    bash "$ROOT_DIR/modules/cert-sync.sh" install
+  SYNC_LOG="$(mktemp)"
+  if DOMAIN="$DOMAIN" CERT_STORE_URL="$CERT_STORE_URL" CERT_STORE_PROXY="$CERT_STORE_PROXY" \
+      bash "$ROOT_DIR/modules/cert-sync.sh" install >"$SYNC_LOG" 2>&1; then
+    cat "$SYNC_LOG"
+    if grep -Fq "Filebase certificate is already current" "$SYNC_LOG"; then
+      cert_report_set CERT_FILEBASE current
+    elif grep -Fq "Encrypted certificate saved to Filebase" "$SYNC_LOG"; then
+      cert_report_set CERT_FILEBASE updated
+    elif grep -Fq "Filebase contains a newer certificate" "$SYNC_LOG"; then
+      cert_report_set CERT_FILEBASE newer_remote
+    else
+      cert_report_set CERT_FILEBASE completed
+    fi
+  else
+    sync_status=$?
+    cat "$SYNC_LOG"
+    cert_report_set CERT_FILEBASE failed
+    log WARN "Первичная синхронизация сертификата с Filebase завершилась ошибкой (код $sync_status)."
+  fi
+  rm -f "$SYNC_LOG"
+elif [[ "$PROFILE" == owner && "$TEST_MODE" -eq 0 && "$SKIP_CERT" -eq 0 ]]; then
+  cert_report_set CERT_FILEBASE disabled
 fi
 
 # Install a basic fail2ban sshd jail without overwriting distro defaults.
