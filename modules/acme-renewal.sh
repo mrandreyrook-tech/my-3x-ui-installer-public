@@ -22,7 +22,7 @@ cert_report_set() {
     if grep -q "^${key}=" "$CERT_REPORT_FILE"; then
       sed -i "s/^${key}=.*/${key}=${value}/" "$CERT_REPORT_FILE"
     else
-      printf '%s=%s\\n' "$key" "$value" >> "$CERT_REPORT_FILE"
+      printf '%s=%s\n' "$key" "$value" >> "$CERT_REPORT_FILE"
     fi
   fi
 }
