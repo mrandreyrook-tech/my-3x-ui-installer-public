@@ -40,7 +40,7 @@ case "$ACTION" in
       CONFIG_FILE="/root/.acme.sh/${DOMAIN}_ecc/${DOMAIN}.conf"
       [[ -s "$CONFIG_FILE" ]] || CONFIG_FILE="/root/.acme.sh/$DOMAIN/$DOMAIN.conf"
       [[ -s "$CONFIG_FILE" ]] || die "ACME-запись найдена, но конфигурационный файл не найден."
-      CURRENT_SERVER="$(sed -n "s/^Le_API=['\\\"]\\?//p" "$CONFIG_FILE" | tail -n1 | sed "s/['\\\"]$//")"
+      CURRENT_SERVER="$(awk -F"\\047" '/^Le_API=/{print $2; exit}' "$CONFIG_FILE")"
       [[ "$CURRENT_SERVER" == *"acme-staging-v02.api.letsencrypt.org"* ]] || die "Для домена уже есть ACME-запись не staging. Не перезаписываю её."
       log INFO "Staging ACME-запись найдена."
     else
