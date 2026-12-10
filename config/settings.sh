@@ -20,3 +20,4 @@ NGINX_REALITY_LISTEN="127.0.0.1:8443"
 
 # Private Cloudflare Worker URL; install.sh enables it only for the owner profile.
 CERT_STORE_URL="${CERT_STORE_URL:-https://my-3x-ui-cert-store.mr-andrey-rook.workers.dev}"
+CERT_STORE_PROXY="${CERT_STORE_PROXY:-}"
