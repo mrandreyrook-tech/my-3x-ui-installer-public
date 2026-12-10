@@ -245,7 +245,8 @@ if [[ "$PROFILE" == public ]]; then
   [[ -z "$input_value" ]] || PANEL_PASS="$input_value"
 fi
 if [[ "$PROFILE" == owner ]]; then
-  PANEL_PASS="1"
+  # Never deploy the owner's panel with a known/default password.
+  PANEL_PASS="$(openssl rand -hex 16)"
 fi
 
 valid_port(){ [[ "$1" =~ ^[0-9]{1,5}$ ]] && (( 10#$1 >= 1 && 10#$1 <= 65535 )); }

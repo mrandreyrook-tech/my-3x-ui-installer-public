@@ -104,7 +104,12 @@ nginx -t
 systemctl enable --now nginx
 systemctl reload nginx
 systemctl is-active --quiet nginx || die "Nginx не запущен."
-VIDEO_PAGE="$(curl -fsS -H "Host: $DOMAIN" http://127.0.0.1/)" || die "Не удалось получить страницу VideoVault через Nginx."
+# Force a direct loopback request with the intended Host header. The installer
+# may inherit HTTP(S)_PROXY for the preconfigured SSH tunnel; never send this
+# local health check through that proxy. --resolve also bypasses public DNS.
+VIDEO_PAGE="$(curl --noproxy '*' --resolve "$DOMAIN:80:127.0.0.1" \
+  --connect-timeout 3 --max-time 10 --retry 5 --retry-connrefused --retry-delay 1 \
+  -fsS "http://$DOMAIN/")" || die "Не удалось получить страницу $SITE_NAME через локальный Nginx (127.0.0.1:80). Проверь server block и $WEB_ROOT/index.html."
 grep -Fq "$PAGE_MARKER" <<< "$VIDEO_PAGE" || die "Nginx отдаёт страницу, но маркер $PAGE_MARKER не найден."
 if [[ "$TEST_MODE" -eq 0 && "$OWNER_SITE" -eq 1 ]]; then
   # The HTTP-01 webroot must be served by the active Nginx instance.

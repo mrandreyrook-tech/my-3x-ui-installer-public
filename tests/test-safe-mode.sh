@@ -62,6 +62,26 @@ grep -Fq 'DOMAIN="$DOMAIN_ARG"' "$INSTALLER" ||
   fail "the selected owner domain must override the default domain"
 pass "owner-domain shorthand selects the personal profile and invalid stored certificates fall back to ACME"
 
+grep -Fq "curl --noproxy '*'" "$NGINX" ||
+  fail "Nginx local page health check must bypass inherited proxies"
+grep -Fq -- '--resolve "$DOMAIN:80:127.0.0.1"' "$NGINX" ||
+  fail "Nginx local page health check must target the local virtual host"
+grep -Fq 'Не удалось получить страницу $SITE_NAME через локальный Nginx' "$NGINX" ||
+  fail "Nginx health-check errors must identify the selected site and local endpoint"
+pass "Nginx page check is proxy-independent and targets the local virtual host"
+
+grep -Fq 'if "$RUNNER"; then' "$ROOT_DIR/modules/cert-sync.sh" ||
+  fail "Cert Store must attempt an initial safe backup synchronization during installation"
+pass "Cert Store performs an initial backup sync and retains daily retry"
+
+grep -Fq 'PANEL_PASS="$(openssl rand -hex 16)"' "$INSTALLER" ||
+  fail "owner profile must not use a known/default panel password"
+pass "owner profile generates a strong random panel password"
+
+grep -Fq 'export HTTPS_PROXY="$CERT_STORE_PROXY"' "$ROOT_DIR/bootstrap.sh" ||
+  fail "bootstrap must reuse the supplied SOCKS tunnel for downloads and upstream installers"
+pass "bootstrap propagates the supplied SOCKS proxy to network operations"
+
 
 grep -Fq 'владение доменом будет подтверждено реальным HTTP-01 challenge' "$INSTALLER" ||
   fail "owner profile must allow a reverse-proxied domain only with subsequent HTTP-01 proof"

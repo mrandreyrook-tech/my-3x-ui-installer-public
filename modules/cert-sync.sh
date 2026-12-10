@@ -74,6 +74,14 @@ CRON_EOF
     chmod 600 /var/log/my-3x-ui-cert-sync.log
     systemctl enable --now cron
     echo "Daily certificate backup sync installed (04:17 Europe/Moscow)."
+    # Populate/update Filebase immediately; do not leave a new installation
+    # without a current backup until tomorrow. A transient failure is non-fatal:
+    # the protected daily job remains scheduled and will retry.
+    if "$RUNNER"; then
+      echo "Initial certificate backup synchronization completed."
+    else
+      echo "WARNING: initial certificate backup synchronization failed; the daily job will retry at 04:17 Europe/Moscow." >&2
+    fi
     ;;
   remove)
     rm -f "$CRON_FILE" "$RUNNER" "$CONFIG"
