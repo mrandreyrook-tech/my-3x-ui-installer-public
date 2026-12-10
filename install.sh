@@ -186,8 +186,14 @@ configure_ssh() {
   grep -Eq '^permitrootlogin (yes|prohibit-password)$' <<< "$SSH_EFFECTIVE" || die "Текущая конфигурация не разрешает безопасный root-вход по ключу."
   reload_sshd || die "Не удалось перечитать SSH с разрешённой аутентификацией по ключу."
   
-  read -r -p "Открой вторую SSH-сессию и проверь root-вход этим ключом. После успешного входа введи y: " SSH_CONFIRM
-  [[ "$SSH_CONFIRM" =~ ^[Yy]$ ]] || die "Проверка root-входа по ключу не подтверждена; прежняя SSH-конфигурация будет восстановлена."
+  while true; do
+    read -r -p "Открой вторую SSH-сессию и проверь root-вход этим ключом. Введи y, если вход работает, или n, если нет: " SSH_CONFIRM
+    case "$SSH_CONFIRM" in
+      y|Y) break ;;
+      n|N) die "Проверка root-входа по ключу не подтверждена; прежняя SSH-конфигурация будет восстановлена." ;;
+      *) printf '%s\\n' "Неверный ввод. Ответь y или n." ;;
+    esac
+  done
   
   SSH_CANDIDATE="$(mktemp "$(dirname -- "$SSHD_DROPIN")/.my-3x-ui-ssh.XXXXXX")"
   cat > "$SSH_CANDIDATE" <<'EOF'
