@@ -158,7 +158,7 @@ No-IP остаётся DNS-провайдером; переносить DNS на
 
 ```bash
 DOMAIN=restart.sytes.net
-/root/.acme.sh/acme.sh --install-cert -d "$DOMAIN" \\
+/root/.acme.sh/acme.sh --install-cert -d "$DOMAIN" \
   --key-file "/root/cert/$DOMAIN/privkey.pem" \\
   --fullchain-file "/root/cert/$DOMAIN/fullchain.pem" \\
   --reloadcmd "nginx -t && systemctl restart x-ui && systemctl reload-or-restart nginx"
