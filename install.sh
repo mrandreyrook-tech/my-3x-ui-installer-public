@@ -765,7 +765,7 @@ fi
 NGINX_ARGS=()
 [[ "$PROFILE" == owner ]] && NGINX_ARGS+=(--owner)
 [[ "$TEST_MODE" -eq 1 || "$SKIP_CERT" -eq 1 ]] && NGINX_ARGS+=(--test-mode)
-DOMAIN="$DOMAIN" CERT_STORE_PROXY="$CERT_STORE_PROXY" bash "$ROOT_DIR/modules/nginx.sh" "${NGINX_ARGS[@]}"
+DOMAIN="$DOMAIN" CERT_STORE_PROXY="$CERT_STORE_PROXY" CERT_RESTORED="$CERT_RESTORED" bash "$ROOT_DIR/modules/nginx.sh" "${NGINX_ARGS[@]}"
 
 # Certificate backup is maintained only by the independent daily cert-sync task.
 # Do not overwrite an existing Filebase object during installation/restoration.
