@@ -535,8 +535,8 @@ export CERT_REPORT_FILE
 cert_report_set() {
   local key="$1" value="$2"
   [[ "$key" =~ ^CERT_[A-Z_]+$ && "$value" =~ ^[a-z_]+$ ]] || return 1
-  if grep -q "^" + "{key}=" "$CERT_REPORT_FILE"; then
-    sed -i "s/^" + "{key}=.*/" + "{key}=" + "{value}/" "$CERT_REPORT_FILE"
+  if grep -q "^${key}=" "$CERT_REPORT_FILE"; then
+    sed -i "s/^${key}=.*/${key}=${value}/" "$CERT_REPORT_FILE"
   else
     printf '%s=%s\n' "$key" "$value" >> "$CERT_REPORT_FILE"
   fi
