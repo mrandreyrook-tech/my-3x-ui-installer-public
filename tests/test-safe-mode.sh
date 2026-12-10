@@ -78,9 +78,20 @@ grep -Fq 'PANEL_PASS="$(openssl rand -hex 16)"' "$INSTALLER" ||
   fail "owner profile must not use a known/default panel password"
 pass "owner profile generates a strong random panel password"
 
-grep -Fq 'export HTTPS_PROXY="$CERT_STORE_PROXY"' "$ROOT_DIR/bootstrap.sh" ||
-  fail "bootstrap must reuse the supplied SOCKS tunnel for downloads and upstream installers"
-pass "bootstrap propagates the supplied SOCKS proxy to network operations"
+grep -Fq 'unset HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy' "$ROOT_DIR/bootstrap.sh" ||
+  fail "bootstrap must prevent inherited proxies from redirecting ordinary network traffic"
+grep -Fq 'curl --noproxy "*" -fsSL https://codeload.github.com/' "$ROOT_DIR/bootstrap.sh" ||
+  fail "project archive download must bypass all proxies"
+if grep -Eq 'export (HTTP_PROXY|HTTPS_PROXY|ALL_PROXY|http_proxy|https_proxy|all_proxy)=' "$ROOT_DIR/bootstrap.sh"; then
+  fail "bootstrap must not export the Cert Store proxy globally"
+fi
+pass "bootstrap and project downloads use direct network access"
+
+grep -Fq 'curl(){ command curl --proxy "$CERT_STORE_PROXY" "$@"; }' "$ROOT_DIR/modules/cert-store.sh" ||
+  fail "only Cert Store requests must explicitly use the configured SOCKS proxy"
+grep -Fq 'printf '\''CERT_STORE_PROXY=%q\\n'\'' "$CERT_STORE_PROXY"' "$ROOT_DIR/modules/cert-sync.sh" ||
+  fail "daily Cert Store sync must retain the explicitly configured proxy"
+pass "only Worker/Filebase requests use SOCKS and daily sync retains that setting"
 
 
 grep -Fq 'владение доменом будет подтверждено реальным HTTP-01 challenge' "$INSTALLER" ||
