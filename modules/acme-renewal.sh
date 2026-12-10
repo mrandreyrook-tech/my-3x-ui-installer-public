@@ -48,10 +48,13 @@ case "$ACTION" in
     chmod 600 "$STAGING_KEY"
     chmod 644 "$STAGING_CERT"
     openssl x509 -in "$STAGING_CERT" -noout -checkhost "$DOMAIN" >/dev/null || die "Staging-сертификат не соответствует домену."
-    openssl pkey -in "$STAGING_KEY" -pubout -outform DER > /tmp/acme-renewal-key.pub
-    openssl x509 -in "$STAGING_CERT" -pubkey -noout | openssl pkey -pubin -outform DER > /tmp/acme-renewal-cert.pub
-    cmp -s /tmp/acme-renewal-key.pub /tmp/acme-renewal-cert.pub || die "Staging-сертификат и ключ не совпадают."
-    rm -f /tmp/acme-renewal-key.pub /tmp/acme-renewal-cert.pub
+    TMP_DIR="$(mktemp -d)"
+    trap 'rm -rf "$TMP_DIR"' EXIT
+    openssl pkey -in "$STAGING_KEY" -pubout -outform DER > "$TMP_DIR/key.pub"
+    openssl x509 -in "$STAGING_CERT" -pubkey -noout | openssl pkey -pubin -outform DER > "$TMP_DIR/cert.pub"
+    cmp -s "$TMP_DIR/key.pub" "$TMP_DIR/cert.pub" || die "Staging-сертификат и ключ не совпадают."
+    rm -rf "$TMP_DIR"
+    trap - EXIT
     log INFO "Создана штатная staging ACME-запись. Рабочий сертификат и Filebase не затронуты."
     log INFO "Staging-файлы: $STAGING_CERT и $STAGING_KEY"
     log INFO "Теперь можно проверить x-ui → SSL Certificate Management → Force Renew."
