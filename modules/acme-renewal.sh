@@ -72,15 +72,9 @@ install_live_hook() {
   chmod 644 "$LIVE_CERT"
   openssl x509 -in "$LIVE_CERT" -noout -checkhost "$DOMAIN" >/dev/null || die "Установленный сертификат не соответствует домену."
   openssl x509 -in "$LIVE_CERT" -noout -checkend 0 >/dev/null || die "Установленный сертификат истёк."
-  local key_pub cert_pub tmp
+  local tmp
   tmp="$(mktemp -d)"
-  trap 'rm -rf "$tmp"' RETURN
-  openssl pkey -in "$LIVE_KEY" -pubout -outform DER > "$tmp/key.pub"
-  openssl x509 -in "$LIVE_CERT" -pubkey -noout | openssl pkey -pubin -outform DER > "$tmp/cert.pub"
-  cmp -s "$tmp/key.pub" "$tmp/cert.pub" || die "Production-сертификат и приватный ключ не совпадают."
-  openssl verify -purpose sslserver -verify_hostname "$DOMAIN" -CApath /etc/ssl/certs "$LIVE_CERT" >/dev/null 2>&1 || {
-    # Fullchain files include the intermediate after the leaf; verify with it.
-    python3 - "$LIVE_CERT" "$tmp/leaf.pem" "$tmp/intermediates.pem" <<'PY'
+  python3 - "$LIVE_CERT" "$tmp/leaf.pem" "$tmp/intermediates.pem" <<'PY'
 import re,sys
 data=open(sys.argv[1]).read()
 certs=re.findall(r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----",data,re.S)
@@ -88,17 +82,28 @@ if not certs: raise SystemExit("No PEM certificate found")
 open(sys.argv[2],"w").write(certs[0]+"\n")
 open(sys.argv[3],"w").write("\n".join(certs[1:])+"\n")
 PY
-    [[ -s "$tmp/intermediates.pem" ]] || die "Цепочка production-сертификата не доверена системному хранилищу."
-    openssl verify -purpose sslserver -verify_hostname "$DOMAIN" -CApath /etc/ssl/certs -untrusted "$tmp/intermediates.pem" "$tmp/leaf.pem" >/dev/null 2>&1 || die "Цепочка production-сертификата не доверена системному хранилищу."
-  }
+  openssl pkey -in "$LIVE_KEY" -pubout -outform DER > "$tmp/key.pub"
+  openssl x509 -in "$tmp/leaf.pem" -pubkey -noout | openssl pkey -pubin -outform DER > "$tmp/cert.pub"
+  cmp -s "$tmp/key.pub" "$tmp/cert.pub" || { rm -rf "$tmp"; die "Production-сертификат и приватный ключ не совпадают."; }
+  if [[ -s "$tmp/intermediates.pem" ]]; then
+    openssl verify -purpose sslserver -verify_hostname "$DOMAIN" -CApath /etc/ssl/certs -untrusted "$tmp/intermediates.pem" "$tmp/leaf.pem" >/dev/null 2>&1 || {
+      rm -rf "$tmp"
+      die "Цепочка production-сертификата не доверена системному хранилищу."
+    }
+  else
+    openssl verify -purpose sslserver -verify_hostname "$DOMAIN" -CApath /etc/ssl/certs "$tmp/leaf.pem" >/dev/null 2>&1 || {
+      rm -rf "$tmp"
+      die "Цепочка production-сертификата не доверена системному хранилищу."
+    }
+  fi
   rm -rf "$tmp"
-  trap - RETURN
 }
 
 ACME_LIST="$(acme_list)"
 ROW="$(record_row)"
 
 if [[ "$ACTION" == production ]]; then
+  "$ACME_BIN" --set-default-ca --server letsencrypt
   if [[ -n "$ROW" ]]; then
     CONFIG_FILE="$(record_config "$ROW")"
     [[ -s "$CONFIG_FILE" ]] || die "ACME-запись найдена, но конфигурация отсутствует: $CONFIG_FILE"
@@ -114,7 +119,13 @@ if [[ "$ACTION" == production ]]; then
       "$ACME_BIN" --remove "${REMOVE_ARGS[@]}" || die "Не удалось удалить staging ACME-запись."
       ROW=""
     elif [[ "$CURRENT_SERVER" == *"acme-v02.api.letsencrypt.org"* ]]; then
-      log INFO "Штатная production ACME-запись найдена; повторный выпуск не требуется."
+      log INFO "Штатная production ACME-запись найдена."
+      if ! openssl x509 -in "$LIVE_CERT" -noout -checkend 0 >/dev/null 2>&1; then
+        log WARN "Рабочий сертификат истёк или повреждён; выполняю штатное production-продление."
+        RENEW_ARGS=(-d "$DOMAIN" --force)
+        [[ "$ECC" -eq 1 ]] && RENEW_ARGS+=(--ecc)
+        "$ACME_BIN" --renew "${RENEW_ARGS[@]}" || die "Не удалось обновить production-сертификат."
+      fi
       install_live_hook "$([[ "$ECC" -eq 1 ]] && printf ecc || printf rsa)"
       log INFO "Production deploy hook зарегистрирован: $LIVE_CERT и $LIVE_KEY"
       exit 0
