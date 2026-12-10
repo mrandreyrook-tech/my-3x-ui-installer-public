@@ -817,6 +817,8 @@ if [[ "$TEST_MODE" -eq 0 && "$SKIP_CERT" -eq 0 && -n "$CERT_STORE_URL" ]]; then
       cert_report_set CERT_FILEBASE updated
     elif grep -Fq "Filebase contains a newer certificate" "$SYNC_LOG"; then
       cert_report_set CERT_FILEBASE newer_remote
+    elif grep -Fq "WARNING: initial certificate backup synchronization failed" "$SYNC_LOG"; then
+      cert_report_set CERT_FILEBASE failed
     else
       cert_report_set CERT_FILEBASE completed
     fi
