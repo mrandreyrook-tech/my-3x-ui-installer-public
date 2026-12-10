@@ -524,6 +524,23 @@ systemctl enable --now fail2ban
 XUI_PREEXISTING=0
 CERT_RESTORED=0
 NGINX_RESTART_REQUIRED=0
+CERT_REPORT_FILE="/run/my-3x-ui-cert-report.env"
+cat > "$CERT_REPORT_FILE" <<'REPORT'
+CERT_RESTORE=not_attempted
+CERT_ACME=not_started
+CERT_FILEBASE=not_attempted
+REPORT
+chmod 600 "$CERT_REPORT_FILE"
+export CERT_REPORT_FILE
+cert_report_set() {
+  local key="$1" value="$2"
+  [[ "$key" =~ ^CERT_[A-Z_]+$ && "$value" =~ ^[a-z_]+$ ]] || return 1
+  if grep -q "^" + "{key}=" "$CERT_REPORT_FILE"; then
+    sed -i "s/^" + "{key}=.*/" + "{key}=" + "{value}/" "$CERT_REPORT_FILE"
+  else
+    printf '%s=%s\n' "$key" "$value" >> "$CERT_REPORT_FILE"
+  fi
+}
 restore_nginx_after_acme() {
   if [[ "$NGINX_RESTART_REQUIRED" -eq 1 ]]; then
     log WARN "Восстановление Nginx после завершения/ошибки выпуска сертификата."
@@ -550,16 +567,19 @@ if [[ "$TEST_MODE" -eq 0 && "$SKIP_CERT" -eq 0 ]]; then
     log INFO "Пробую восстановить сертификат из Filebase."
     if DOMAIN="$DOMAIN" CERT_STORE_URL="$CERT_STORE_URL" CERT_STORE_PROXY="$CERT_STORE_PROXY" bash "$ROOT_DIR/modules/cert-store.sh" restore; then
       CERT_RESTORED=1
+      cert_report_set CERT_RESTORE restored
       log INFO "Действующий сертификат восстановлен; повторный выпуск ACME не потребуется."
     else
       restore_status=$?
       if [[ "$restore_status" -eq 3 ]]; then
+        cert_report_set CERT_RESTORE unavailable
         log WARN "В Cert Store нет пригодного сертификата (отсутствует, истёк или не доверен). Перехожу к выпуску нового production-сертификата ACME."
       else
         die "Ошибка клиента Cloudflare certificate store (код $restore_status)."
       fi
     fi
   else
+    cert_report_set CERT_RESTORE disabled
     log INFO "Cloudflare certificate store отключён: CERT_STORE_URL не задан."
   fi
 fi
