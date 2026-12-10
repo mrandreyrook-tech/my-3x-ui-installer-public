@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Create a native acme.sh renewal record for a certificate restored from Cert Store.
-# Staging mode is deliberately isolated from the live certificate and Filebase backup.
+# Manage native upstream acme.sh state for the owner's certificate.
+# "production" is used by normal owner installation. "staging" is an explicit
+# isolated diagnostic mode and must never be used on a production VPS.
 set -Eeuo pipefail
 
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -13,69 +14,156 @@ require_root
 
 ACTION="${1:-}"
 DOMAIN="${DOMAIN:-}"
-ACME_BIN="/root/.acme.sh/acme.sh"
+ACME_HOME="/root/.acme.sh"
+ACME_BIN="$ACME_HOME/acme.sh"
 WEBROOT="/var/www/html"
-LIVE_CERT="/root/cert/$DOMAIN/fullchain.pem"
-LIVE_KEY="/root/cert/$DOMAIN/privkey.pem"
+LIVE_DIR="/root/cert/$DOMAIN"
+LIVE_CERT="$LIVE_DIR/fullchain.pem"
+LIVE_KEY="$LIVE_DIR/privkey.pem"
 STAGING_DIR="/root/cert-staging/$DOMAIN"
 LEGACY_STAGING_DIR="/root/cert/$DOMAIN-acme-staging"
 STAGING_CERT="$STAGING_DIR/fullchain.pem"
 STAGING_KEY="$STAGING_DIR/privkey.pem"
+RELOAD_CMD="nginx -t && systemctl restart x-ui && systemctl reload-or-restart nginx"
 
 [[ "$DOMAIN" =~ ^([A-Za-z0-9-]+\.)+[A-Za-z]{2,}$ ]] || die "Некорректный DOMAIN."
 [[ -d "$WEBROOT" ]] || die "Не найден Nginx webroot: $WEBROOT"
-[[ -s "$LIVE_CERT" && -s "$LIVE_KEY" ]] || die "Не найден действующий восстановленный сертификат/ключ."
+[[ -s "$LIVE_CERT" && -s "$LIVE_KEY" ]] || die "Не найден действующий сертификат/ключ: $LIVE_DIR"
+[[ "$ACTION" == production || "$ACTION" == staging ]] || die "Использование: DOMAIN=example.com bash modules/acme-renewal.sh production|staging"
 
-case "$ACTION" in
-  staging)
-    if [[ ! -x "$ACME_BIN" ]]; then
-      log INFO "Устанавливаю официальный acme.sh в /root/.acme.sh."
-      curl -fsSL https://get.acme.sh | sh
-    fi
-    [[ -x "$ACME_BIN" ]] || die "Официальный acme.sh не установился."
-    # Capture the complete list before parsing it. Avoid grep -q in a pipe
-    # under pipefail: early exit can SIGPIPE acme.sh and mis-detect the record.
-    ACME_LIST="$("$ACME_BIN" --list 2>/dev/null || true)"
-    if awk -v domain="$DOMAIN" 'NR > 1 && $1 == domain { found=1 } END { exit !found }' <<< "$ACME_LIST"; then
-      CONFIG_FILE="/root/.acme.sh/${DOMAIN}_ecc/${DOMAIN}.conf"
-      [[ -s "$CONFIG_FILE" ]] || CONFIG_FILE="/root/.acme.sh/$DOMAIN/$DOMAIN.conf"
-      [[ -s "$CONFIG_FILE" ]] || die "ACME-запись найдена, но конфигурационный файл не найден."
-      CURRENT_SERVER="$(awk -F"\\047" '/^Le_API=/{print $2; exit}' "$CONFIG_FILE")"
-      [[ "$CURRENT_SERVER" == *"acme-staging-v02.api.letsencrypt.org"* ]] || die "Для домена уже есть ACME-запись не staging. Не перезаписываю её."
-      log INFO "Staging ACME-запись найдена."
+if [[ ! -x "$ACME_BIN" ]]; then
+  log INFO "Устанавливаю официальный upstream acme.sh."
+  curl -fsSL https://get.acme.sh | sh
+fi
+[[ -x "$ACME_BIN" ]] || die "Официальный acme.sh не установился."
+
+acme_list() {
+  "$ACME_BIN" --list 2>/dev/null || true
+}
+
+record_row() {
+  awk -v domain="$DOMAIN" 'NR > 1 && $1 == domain { print; exit }' <<< "$ACME_LIST"
+}
+
+record_config() {
+  local row="$1" key_type
+  key_type="$(awk '{print $2}' <<< "$row")"
+  if [[ "$key_type" == ec-* ]]; then
+    printf '%s\n' "$ACME_HOME/${DOMAIN}_ecc/$DOMAIN.conf"
+  else
+    printf '%s\n' "$ACME_HOME/$DOMAIN/$DOMAIN.conf"
+  fi
+}
+
+record_server() {
+  local config="$1"
+  awk -F"'" '/^Le_API=/{print $2; exit}' "$config"
+}
+
+install_live_hook() {
+  local ecc_flag=()
+  [[ "$1" == ecc ]] && ecc_flag=(--ecc)
+  install -d -m 700 "$LIVE_DIR"
+  "$ACME_BIN" --install-cert -d "$DOMAIN" "${ecc_flag[@]}" \
+    --key-file "$LIVE_KEY" \
+    --fullchain-file "$LIVE_CERT" \
+    --reloadcmd "$RELOAD_CMD" || die "Не удалось зарегистрировать deploy hook для production-сертификата."
+  chmod 600 "$LIVE_KEY"
+  chmod 644 "$LIVE_CERT"
+  openssl x509 -in "$LIVE_CERT" -noout -checkhost "$DOMAIN" >/dev/null || die "Установленный сертификат не соответствует домену."
+  openssl x509 -in "$LIVE_CERT" -noout -checkend 0 >/dev/null || die "Установленный сертификат истёк."
+  local key_pub cert_pub tmp
+  tmp="$(mktemp -d)"
+  trap 'rm -rf "$tmp"' RETURN
+  openssl pkey -in "$LIVE_KEY" -pubout -outform DER > "$tmp/key.pub"
+  openssl x509 -in "$LIVE_CERT" -pubkey -noout | openssl pkey -pubin -outform DER > "$tmp/cert.pub"
+  cmp -s "$tmp/key.pub" "$tmp/cert.pub" || die "Production-сертификат и приватный ключ не совпадают."
+  openssl verify -purpose sslserver -verify_hostname "$DOMAIN" -CApath /etc/ssl/certs "$LIVE_CERT" >/dev/null 2>&1 || {
+    # Fullchain files include the intermediate after the leaf; verify with it.
+    python3 - "$LIVE_CERT" "$tmp/leaf.pem" "$tmp/intermediates.pem" <<'PY'
+import re,sys
+data=open(sys.argv[1]).read()
+certs=re.findall(r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----",data,re.S)
+if not certs: raise SystemExit("No PEM certificate found")
+open(sys.argv[2],"w").write(certs[0]+"\n")
+open(sys.argv[3],"w").write("\n".join(certs[1:])+"\n")
+PY
+    [[ -s "$tmp/intermediates.pem" ]] || die "Цепочка production-сертификата не доверена системному хранилищу."
+    openssl verify -purpose sslserver -verify_hostname "$DOMAIN" -CApath /etc/ssl/certs -untrusted "$tmp/intermediates.pem" "$tmp/leaf.pem" >/dev/null 2>&1 || die "Цепочка production-сертификата не доверена системному хранилищу."
+  }
+  rm -rf "$tmp"
+  trap - RETURN
+}
+
+ACME_LIST="$(acme_list)"
+ROW="$(record_row)"
+
+if [[ "$ACTION" == production ]]; then
+  if [[ -n "$ROW" ]]; then
+    CONFIG_FILE="$(record_config "$ROW")"
+    [[ -s "$CONFIG_FILE" ]] || die "ACME-запись найдена, но конфигурация отсутствует: $CONFIG_FILE"
+    CURRENT_SERVER="$(record_server "$CONFIG_FILE")"
+    KEY_TYPE="$(awk '{print $2}' <<< "$ROW")"
+    ECC=0
+    [[ "$KEY_TYPE" == ec-* ]] && ECC=1
+
+    if [[ "$CURRENT_SERVER" == *"acme-staging-v02.api.letsencrypt.org"* ]]; then
+      log WARN "Найдена staging ACME-запись. Удаляю только её регистрацию, сохраняя staging-файлы вне live-каталога."
+      REMOVE_ARGS=(-d "$DOMAIN")
+      [[ "$ECC" -eq 1 ]] && REMOVE_ARGS+=(--ecc)
+      "$ACME_BIN" --remove "${REMOVE_ARGS[@]}" || die "Не удалось удалить staging ACME-запись."
+      ROW=""
+    elif [[ "$CURRENT_SERVER" == *"acme-v02.api.letsencrypt.org"* ]]; then
+      log INFO "Штатная production ACME-запись найдена; повторный выпуск не требуется."
+      install_live_hook "$([[ "$ECC" -eq 1 ]] && printf ecc || printf rsa)"
+      log INFO "Production deploy hook зарегистрирован: $LIVE_CERT и $LIVE_KEY"
+      exit 0
     else
-      "$ACME_BIN" --set-default-ca --server letsencrypt_test
-      "$ACME_BIN" --issue --server letsencrypt_test --keylength ec-384 -d "$DOMAIN" --webroot "$WEBROOT"
+      die "Для $DOMAIN обнаружена ACME-запись с неизвестным CA ($CURRENT_SERVER). Ничего не изменяю."
     fi
-    # Keep staging output outside /root/cert: x-ui enumerates every
-    # first-level directory there as a selectable certificate domain.
-    if [[ -d "$LEGACY_STAGING_DIR" && ! -e "$STAGING_DIR" ]]; then
-      install -d -m 700 "$(dirname "$STAGING_DIR")"
-      mv -- "$LEGACY_STAGING_DIR" "$STAGING_DIR"
-      log INFO "Перенесён старый staging-каталог за пределы /root/cert."
-    elif [[ -e "$LEGACY_STAGING_DIR" && -e "$STAGING_DIR" ]]; then
-      die "Одновременно существуют старый и новый staging-каталоги; автоматический перенос отменён."
-    fi
-    install -d -m 700 "$STAGING_DIR"
-    "$ACME_BIN" --install-cert -d "$DOMAIN" --ecc \
-      --key-file "$STAGING_KEY" \
-      --fullchain-file "$STAGING_CERT" \
-      --reloadcmd "true"
-    chmod 600 "$STAGING_KEY"
-    chmod 644 "$STAGING_CERT"
-    openssl x509 -in "$STAGING_CERT" -noout -checkhost "$DOMAIN" >/dev/null || die "Staging-сертификат не соответствует домену."
-    TMP_DIR="$(mktemp -d)"
-    trap 'rm -rf "$TMP_DIR"' EXIT
-    openssl pkey -in "$STAGING_KEY" -pubout -outform DER > "$TMP_DIR/key.pub"
-    openssl x509 -in "$STAGING_CERT" -pubkey -noout | openssl pkey -pubin -outform DER > "$TMP_DIR/cert.pub"
-    cmp -s "$TMP_DIR/key.pub" "$TMP_DIR/cert.pub" || die "Staging-сертификат и ключ не совпадают."
-    rm -rf "$TMP_DIR"
-    trap - EXIT
-    log INFO "Создана штатная staging ACME-запись. Рабочий сертификат и Filebase не затронуты."
-    log INFO "Staging-файлы: $STAGING_CERT и $STAGING_KEY"
-    log INFO "Теперь можно проверить x-ui → SSL Certificate Management → Force Renew."
-    ;;
-  *)
-    die "Использование: DOMAIN=example.com bash modules/acme-renewal.sh staging"
-    ;;
-esac
+  fi
+
+  log INFO "Создаю штатную production ACME-запись Let's Encrypt через Nginx webroot."
+  "$ACME_BIN" --set-default-ca --server letsencrypt
+  "$ACME_BIN" --issue --server letsencrypt --keylength ec-384 -d "$DOMAIN" --webroot "$WEBROOT" || die "Let's Encrypt не выдал production-сертификат. Проверь DNS, reverse proxy и доступность HTTP-01."
+  install_live_hook ecc
+  log INFO "Production-сертификат установлен в $LIVE_DIR; штатное автоматическое продление и Force Renew используют production CA."
+  exit 0
+fi
+
+# Explicit staging diagnostic mode. Its install hook is isolated from live paths.
+if [[ -n "$ROW" ]]; then
+  CONFIG_FILE="$(record_config "$ROW")"
+  [[ -s "$CONFIG_FILE" ]] || die "ACME-запись найдена, но конфигурационный файл не найден."
+  CURRENT_SERVER="$(record_server "$CONFIG_FILE")"
+  [[ "$CURRENT_SERVER" == *"acme-staging-v02.api.letsencrypt.org"* ]] || die "Для домена уже есть ACME-запись не staging. Не перезаписываю её."
+  KEY_TYPE="$(awk '{print $2}' <<< "$ROW")"
+  [[ "$KEY_TYPE" == ec-* ]] || die "Staging ACME-запись использует не ECC-ключ; автоматическая миграция запрещена."
+  log INFO "Staging ACME-запись найдена."
+else
+  "$ACME_BIN" --set-default-ca --server letsencrypt_test
+  "$ACME_BIN" --issue --server letsencrypt_test --keylength ec-384 -d "$DOMAIN" --webroot "$WEBROOT"
+fi
+
+if [[ -d "$LEGACY_STAGING_DIR" && ! -e "$STAGING_DIR" ]]; then
+  install -d -m 700 "$(dirname "$STAGING_DIR")"
+  mv -- "$LEGACY_STAGING_DIR" "$STAGING_DIR"
+  log INFO "Перенесён старый staging-каталог за пределы /root/cert."
+elif [[ -e "$LEGACY_STAGING_DIR" && -e "$STAGING_DIR" ]]; then
+  die "Одновременно существуют старый и новый staging-каталоги; автоматический перенос отменён."
+fi
+install -d -m 700 "$STAGING_DIR"
+"$ACME_BIN" --install-cert -d "$DOMAIN" --ecc \
+  --key-file "$STAGING_KEY" \
+  --fullchain-file "$STAGING_CERT" \
+  --reloadcmd "true"
+chmod 600 "$STAGING_KEY"
+chmod 644 "$STAGING_CERT"
+openssl x509 -in "$STAGING_CERT" -noout -checkhost "$DOMAIN" >/dev/null || die "Staging-сертификат не соответствует домену."
+TMP_DIR="$(mktemp -d)"
+trap 'rm -rf "$TMP_DIR"' EXIT
+openssl pkey -in "$STAGING_KEY" -pubout -outform DER > "$TMP_DIR/key.pub"
+openssl x509 -in "$STAGING_CERT" -pubkey -noout | openssl pkey -pubin -outform DER > "$TMP_DIR/cert.pub"
+cmp -s "$TMP_DIR/key.pub" "$TMP_DIR/cert.pub" || die "Staging-сертификат и ключ не совпадают."
+log INFO "Создана изолированная staging ACME-запись. Рабочий сертификат и Filebase не затронуты."
+log INFO "Staging-файлы: $STAGING_CERT и $STAGING_KEY"
