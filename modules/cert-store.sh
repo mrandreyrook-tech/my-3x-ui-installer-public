@@ -221,21 +221,21 @@ data=open(source).read()
 certs=re.findall(r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----", data, re.S)
 if not certs:
     raise SystemExit("Certificate bundle contains no PEM certificates.")
-open(leaf_path,"w").write(certs[0]+"\\n")
+open(leaf_path,"w").write(certs[0]+"\n")
 with open(chain_path,"w") as chain:
     if len(certs)>1:
-        chain.write("\\n".join(certs[1:])+"\\n")
+        chain.write("\n".join(certs[1:])+"\n")
 PY
 
   if [[ -s "$tmp/intermediates.pem" ]]; then
-    openssl verify -purpose sslserver -verify_hostname "$DOMAIN" \\
-      -CApath /etc/ssl/certs -untrusted "$tmp/intermediates.pem" \\
+    openssl verify -purpose sslserver -verify_hostname "$DOMAIN" \
+      -CApath /etc/ssl/certs -untrusted "$tmp/intermediates.pem" \
       "$tmp/leaf.pem" >/dev/null 2>&1 || {
         echo "Certificate chain is not trusted by the system CA store (staging certificates are not accepted)." >&2
         return 1
       }
   else
-    openssl verify -purpose sslserver -verify_hostname "$DOMAIN" \\
+    openssl verify -purpose sslserver -verify_hostname "$DOMAIN" \
       -CApath /etc/ssl/certs "$tmp/leaf.pem" >/dev/null 2>&1 || {
         echo "Certificate chain is not trusted by the system CA store (staging certificates are not accepted)." >&2
         return 1
