@@ -84,29 +84,10 @@ EOF
   ACME_BIN="/root/.acme.sh/acme.sh"
   [[ -x "$ACME_BIN" ]] || die "Не найден acme.sh: $ACME_BIN"
   RELOAD_CMD="nginx -t && systemctl restart x-ui && systemctl reload-or-restart nginx"
-  if [[ -n "$CERT_STORE_URL" ]]; then
-    CERT_STORE_CLIENT="/usr/local/lib/my-3x-ui-installer/cert-store.sh"
-    install -d -m 700 "$(dirname "$CERT_STORE_CLIENT")"
-    install -o root -g root -m 700 "$ROOT_DIR/modules/cert-store.sh" "$CERT_STORE_CLIENT"
-    RELOAD_ENV="DOMAIN=$(printf %q "$DOMAIN") CERT_STORE_URL=$(printf %q "$CERT_STORE_URL")"
-    if [[ -n "$CERT_STORE_PROXY" ]]; then
-      printf -v PROXY_ASSIGNMENT 'CERT_STORE_PROXY=%q' "$CERT_STORE_PROXY"
-      RELOAD_ENV+=" $PROXY_ASSIGNMENT"
-    fi
-    RELOAD_CMD="(nginx -t && systemctl restart x-ui && systemctl reload-or-restart nginx && $RELOAD_ENV bash '$CERT_STORE_CLIENT' store) || logger -t my-3x-ui-cert-store 'Certificate renewal completed but R2 backup failed'"
-  fi
   "$ACME_BIN" --install-cert -d "$DOMAIN" \
     --key-file "$KEY" \
     --fullchain-file "$CERT" \
     --reloadcmd "$RELOAD_CMD"
-
-  # Install a narrow wrapper around acme.sh's fixed path. Only 3x-ui's
-  # interactive --renew -d DOMAIN --force call is intercepted; cron renewals,
-  # normal ACME commands and self-updates continue through the upstream client.
-  if [[ -n "$CERT_STORE_URL" ]]; then
-    DOMAIN="$DOMAIN" CERT_STORE_URL="$CERT_STORE_URL" CERT_STORE_PROXY="$CERT_STORE_PROXY" \
-      bash "$ROOT_DIR/modules/acme-wrapper.sh" install
-  fi
 else
   rm -f /etc/nginx/sites-enabled/reality-decoy
 fi
