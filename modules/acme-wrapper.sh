@@ -26,6 +26,9 @@ if [[ "$ACTION" == "install" ]]; then
   install -d -o root -g root -m 700 "$LIB_DIR" "$ACME_HOME"
   if ! grep -Fq 'MY_3X_UI_ACME_WRAPPER_V1' "$ACME_BIN" 2>/dev/null; then
     install -o root -g root -m 700 "$ACME_BIN" "$UPSTREAM"
+  elif [[ ! -x "$UPSTREAM" ]]; then
+    echo "The wrapper is installed but the upstream acme.sh backup is missing: $UPSTREAM" >&2
+    exit 1
   fi
   tmp="$CONFIG.tmp.$$"
   {
