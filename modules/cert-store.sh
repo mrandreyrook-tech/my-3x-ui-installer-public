@@ -304,8 +304,14 @@ PY
 
 if [[ "$ACTION" == "sync" ]]; then
   [[ -s "$CERT" && -s "$KEY" ]] || { echo "No installed certificate/key; backup unchanged." >&2; exit 1; }
+  # Work from a private snapshot so ACME cannot leave us uploading a half-updated pair.
+  install -m 600 "$CERT" "$tmp/local-fullchain"
+  install -m 600 "$KEY" "$tmp/local-privkey"
+  CERT="$tmp/local-fullchain"
+  KEY="$tmp/local-privkey"
   validate_pair || { echo "Installed certificate/key failed validation; backup unchanged." >&2; exit 1; }
   local_fingerprint="$(openssl x509 -in "$CERT" -noout -fingerprint -sha256 | cut -d= -f2 | tr -d ':')"
+  local_start="$(date -d "$(openssl x509 -in "$CERT" -noout -startdate | cut -d= -f2-)" +%s)"
   authorize || { echo "Certificate store authorization failed; backup unchanged." >&2; exit 1; }
   client_key_sync || exit 1
   authorize || { echo "Could not re-authorize with persistent client key; backup unchanged." >&2; exit 1; }
@@ -318,26 +324,47 @@ for p,k in ((sys.argv[3],"fullchain"),(sys.argv[4],"private_key")):
     v=d.get(k)
     if not isinstance(v,str) or "-----BEGIN " not in v or "-----END " not in v:
         raise SystemExit("Stored certificate object is incomplete")
-    with open(p,"w") as f: f.write(v if v.endswith("\n") else v+"\n")
+    with open(p,"w") as f: f.write(v if v.endswith("\\n") else v+"\\n")
 PY
     if ! CERT="$tmp/remote-fullchain" KEY="$tmp/remote-privkey" validate_pair; then
       echo "Stored certificate is invalid; refusing to overwrite the existing backup automatically." >&2
       exit 1
     fi
     remote_fingerprint="$(openssl x509 -in "$tmp/remote-fullchain" -noout -fingerprint -sha256 | cut -d= -f2 | tr -d ':')"
+    remote_start="$(date -d "$(openssl x509 -in "$tmp/remote-fullchain" -noout -startdate | cut -d= -f2-)" +%s)"
     if [[ "$local_fingerprint" == "$remote_fingerprint" ]]; then
       echo "Filebase certificate is already current; no upload required."
       exit 0
     fi
-    echo "Installed certificate differs from Filebase; updating encrypted backup."
+    if (( local_start < remote_start )); then
+      echo "Filebase contains a newer certificate; refusing to replace it with an older local copy."
+      exit 0
+    fi
+    if (( local_start == remote_start )); then
+      echo "Certificate fingerprints differ but issuance dates are equal; refusing an ambiguous overwrite." >&2
+      exit 1
+    fi
+    echo "Installed certificate is newer than Filebase; updating encrypted backup."
   else
     status=$?
     [[ "$status" -eq 3 ]] || { echo "Could not read existing certificate from Filebase; backup unchanged." >&2; exit 1; }
     echo "No certificate backup exists; creating the initial backup."
   fi
+  # Re-check the live pair immediately before upload. If ACME changed it while
+  # this job was running, defer synchronization until the next daily run.
+  live_cert="/root/cert/$DOMAIN/fullchain.pem"
+  live_key="/root/cert/$DOMAIN/privkey.pem"
+  if ! CERT="$live_cert" KEY="$live_key" validate_pair; then
+    echo "Live certificate changed or became invalid during synchronization; backup unchanged." >&2
+    exit 1
+  fi
+  live_fingerprint="$(openssl x509 -in "$live_cert" -noout -fingerprint -sha256 | cut -d= -f2 | tr -d ':')"
+  [[ "$live_fingerprint" == "$local_fingerprint" ]] || {
+    echo "ACME updated the certificate during synchronization; retry on the next scheduled run." >&2
+    exit 1
+  }
   certificate_upload
   exit 0
-fi
 
 [[ "$ACTION" == "store" ]] || { echo "Unsupported action: $ACTION" >&2; exit 2; }
 [[ -s "$CERT" && -s "$KEY" ]] || { echo "No certificate files to store." >&2; exit 3; }
