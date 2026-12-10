@@ -16,6 +16,16 @@ UPSTREAM="$ACME_HOME/acme.sh.upstream"
 
 case "$ACTION" in
   install)
+    if [[ -z "${DOMAIN:-}" || -z "${CERT_STORE_URL:-}" ]]; then
+      LEGACY_CONFIG="/usr/local/lib/my-3x-ui-installer/acme-wrapper.env"
+      if [[ -r "$LEGACY_CONFIG" ]]; then
+        source "$LEGACY_CONFIG"
+      else
+        # The project settings provide the Worker endpoint; pass DOMAIN explicitly
+        # when migrating a server whose domain differs from the configured default.
+        source "$ROOT_DIR/config/settings.sh"
+      fi
+    fi
     DOMAIN="${DOMAIN:-}"
     CERT_STORE_URL="${CERT_STORE_URL:-}"
     CERT_STORE_PROXY="${CERT_STORE_PROXY:-}"
@@ -31,6 +41,7 @@ case "$ACTION" in
     fi
     install -d -o root -g root -m 700 "$LIB_DIR"
     install -o root -g root -m 700 "$ROOT_DIR/modules/cert-store.sh" "$RUNTIME_CERT_STORE"
+    rm -f "$LIB_DIR/acme-wrapper.sh" "$LIB_DIR/acme-wrapper.env"
     tmp="$CONFIG.tmp.$$"
     {
       printf 'DOMAIN=%q\n' "$DOMAIN"
