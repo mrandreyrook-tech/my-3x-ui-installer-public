@@ -837,6 +837,34 @@ restore_auto_updates
 trap - EXIT
 
 printf '\n'
+if [[ -r "$CERT_REPORT_FILE" ]]; then source "$CERT_REPORT_FILE"; fi
+printf '%s\n' '============================================================'
+printf '%s\n' '              ОТЧЁТ ПО СЕРТИФИКАТУ И FILEBASE'
+case "${CERT_RESTORE:-not_attempted}" in
+  restored) printf '%s\n' 'Восстановление из Filebase:       УСПЕШНО' ;;
+  unavailable) printf '%s\n' 'Восстановление из Filebase:       СЕРТИФИКАТ НЕ НАЙДЕН/НЕПРИГОДЕН' ;;
+  disabled) printf '%s\n' 'Восстановление из Filebase:       ХРАНИЛИЩЕ НЕ ИСПОЛЬЗОВАЛОСЬ' ;;
+  *) printf '%s\n' 'Восстановление из Filebase:       НЕ ВЫПОЛНЯЛОСЬ' ;;
+esac
+case "${CERT_ACME:-not_started}" in
+  not_started) printf '%s\n' "Let's Encrypt / ACME:             НЕ ЗАПУСКАЛСЯ" ;;
+  upstream_requested) printf '%s\n' "Let's Encrypt / ACME:             SSL-РЕЖИМ ПЕРЕДАН UPSTREAM 3x-ui; ЗАПУСК НЕ ПОДТВЕРЖДЁН" ;;
+  started) printf '%s\n' "Let's Encrypt / ACME:             ЗАПУСКАЛСЯ" ;;
+  issued) printf '%s\n' "Let's Encrypt / ACME:             НОВЫЙ СЕРТИФИКАТ ВЫПУЩЕН" ;;
+  renewed) printf '%s\n' "Let's Encrypt / ACME:             СЕРТИФИКАТ ПРОДЛЁН" ;;
+  checked_no_issue) printf '%s\n' "Let's Encrypt / ACME:             ПРОВЕРЕН; ВЫПУСК НЕ ПОТРЕБОВАЛСЯ" ;;
+esac
+case "${CERT_FILEBASE:-not_attempted}" in
+  current) printf '%s\n' 'Резервная копия Filebase:         УЖЕ АКТУАЛЬНА' ;;
+  updated) printf '%s\n' 'Резервная копия Filebase:         ОБНОВЛЕНА' ;;
+  newer_remote) printf '%s\n' 'Резервная копия Filebase:         В ХРАНИЛИЩЕ БОЛЕЕ НОВЫЙ СЕРТИФИКАТ' ;;
+  failed) printf '%s\n' 'Резервная копия Filebase:         ОШИБКА СИНХРОНИЗАЦИИ' ;;
+  disabled) printf '%s\n' 'Резервная копия Filebase:         ХРАНИЛИЩЕ ОТКЛЮЧЕНО' ;;
+  *) printf '%s\n' 'Резервная копия Filebase:         НЕ ПРОВЕРЯЛАСЬ' ;;
+esac
+if [[ "${CERT_RESTORE:-}" == restored && "${CERT_ACME:-}" != not_started ]]; then
+  printf '%s\n' 'ВНИМАНИЕ: после восстановления был запрошен/запущен ACME-процесс.'
+fi
 printf '%s\n' '============================================================'
 if [[ "$SKIP_CERT" -eq 1 ]]; then
   printf '%s\n' "СЕРТИФИКАТ LET'S ENCRYPT НЕ ВЫПУЩЕН"
