@@ -291,15 +291,58 @@ PY
   exit 0
 fi
 
+certificate_upload(){
+  python3 - "$tmp/body.json" "$DOMAIN" "$CERT" "$KEY" <<'PY'
+import json,sys
+p,d,c,k=sys.argv[1:]
+with open(p,"w") as out:
+    json.dump({"domain":d,"fullchain":open(c).read(),"private_key":open(k).read()},out,separators=(",",":"))
+PY
+  signed_request PUT /v1/certificate "$tmp/body.json" >/dev/null
+  echo "Encrypted certificate saved to Filebase."
+}
+
+if [[ "$ACTION" == "sync" ]]; then
+  [[ -s "$CERT" && -s "$KEY" ]] || { echo "No installed certificate/key; backup unchanged." >&2; exit 1; }
+  validate_pair || { echo "Installed certificate/key failed validation; backup unchanged." >&2; exit 1; }
+  local_fingerprint="$(openssl x509 -in "$CERT" -noout -fingerprint -sha256 | cut -d= -f2 | tr -d ':')"
+  authorize || { echo "Certificate store authorization failed; backup unchanged." >&2; exit 1; }
+  client_key_sync || exit 1
+  authorize || { echo "Could not re-authorize with persistent client key; backup unchanged." >&2; exit 1; }
+  if signed_request GET /v1/certificate > "$tmp/result.json"; then
+    python3 - "$tmp/result.json" "$DOMAIN" "$tmp/remote-fullchain" "$tmp/remote-privkey" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))
+if d.get("domain") != sys.argv[2]: raise SystemExit("Stored certificate domain mismatch")
+for p,k in ((sys.argv[3],"fullchain"),(sys.argv[4],"private_key")):
+    v=d.get(k)
+    if not isinstance(v,str) or "-----BEGIN " not in v or "-----END " not in v:
+        raise SystemExit("Stored certificate object is incomplete")
+    with open(p,"w") as f: f.write(v if v.endswith("\n") else v+"\n")
+PY
+    if ! CERT="$tmp/remote-fullchain" KEY="$tmp/remote-privkey" validate_pair; then
+      echo "Stored certificate is invalid; refusing to overwrite the existing backup automatically." >&2
+      exit 1
+    fi
+    remote_fingerprint="$(openssl x509 -in "$tmp/remote-fullchain" -noout -fingerprint -sha256 | cut -d= -f2 | tr -d ':')"
+    if [[ "$local_fingerprint" == "$remote_fingerprint" ]]; then
+      echo "Filebase certificate is already current; no upload required."
+      exit 0
+    fi
+    echo "Installed certificate differs from Filebase; updating encrypted backup."
+  else
+    status=$?
+    [[ "$status" -eq 3 ]] || { echo "Could not read existing certificate from Filebase; backup unchanged." >&2; exit 1; }
+    echo "No certificate backup exists; creating the initial backup."
+  fi
+  certificate_upload
+  exit 0
+fi
+
+[[ "$ACTION" == "store" ]] || { echo "Unsupported action: $ACTION" >&2; exit 2; }
 [[ -s "$CERT" && -s "$KEY" ]] || { echo "No certificate files to store." >&2; exit 3; }
 validate_pair
 authorize || { echo "Could not authorize certificate upload." >&2; exit 1; }
 client_key_sync || exit 1
-authorize || { echo "Could not re-authorize with the persistent client key." >&2; exit 1; }
-python3 - "$tmp/body.json" "$DOMAIN" "$CERT" "$KEY" <<'PY'
-import json,sys
-p,d,c,k=sys.argv[1:]
-json.dump({"domain":d,"fullchain":open(c).read(),"private_key":open(k).read()},open(p,"w"),separators=(",",":"))
-PY
-signed_request PUT /v1/certificate "$tmp/body.json" >/dev/null
-echo "Encrypted certificate saved to Filebase."
+authorize || { echo "Could not re-authorize with persistent client key." >&2; exit 1; }
+certificate_upload
