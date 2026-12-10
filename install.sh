@@ -336,7 +336,7 @@ EOF
 
 list_modules() {
   printf '%s
-' system ssh security 3x-ui bbr nginx cron htop verify
+' system ssh security 3x-ui bbr nginx cron cert-sync htop verify
 }
 
 TEST_MODE=0
