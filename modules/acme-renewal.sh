@@ -13,6 +13,13 @@ ensure_logging
 require_root
 
 ACTION="${1:-}"
+RESTORED_CERT=0
+for arg in "${@:2}"; do
+  case "$arg" in
+    --restored) RESTORED_CERT=1 ;;
+    *) echo "Unknown argument: $arg" >&2; exit 2 ;;
+  esac
+done
 DOMAIN="${DOMAIN:-}"
 ACME_HOME="/root/.acme.sh"
 ACME_BIN="$ACME_HOME/acme.sh"
@@ -104,6 +111,82 @@ ROW="$(record_row)"
 
 if [[ "$ACTION" == production ]]; then
   "$ACME_BIN" --set-default-ca --server letsencrypt
+  if [[ "$RESTORED_CERT" -eq 1 ]]; then
+    # Cert Store restores the live certificate/key, but intentionally does not
+    # restore acme.sh account/domain state. Never issue immediately just to
+    # recreate that state: schedule first enrollment for the renewal window.
+    openssl x509 -in "$LIVE_CERT" -noout -checkhost "$DOMAIN" >/dev/null || die "Восстановленный сертификат не соответствует домену."
+    openssl x509 -in "$LIVE_CERT" -noout -checkend 0 >/dev/null || die "Восстановленный сертификат истёк; безопасное восстановление без нового выпуска невозможно."
+    local_runner="/usr/local/sbin/my-3x-ui-acme-renewal"
+    install -d -m 755 /usr/local/sbin
+    cat > "$local_runner" <<'RUNNER'
+#!/usr/bin/env bash
+set -Eeuo pipefail
+DOMAIN="${1:-}"
+[[ "$DOMAIN" =~ ^([A-Za-z0-9-]+\.)+[A-Za-z]{2,}$ ]] || { echo "Invalid renewal domain" >&2; exit 2; }
+ACME_BIN="/root/.acme.sh/acme.sh"
+LIVE_DIR="/root/cert/$DOMAIN"
+LIVE_CERT="$LIVE_DIR/fullchain.pem"
+LIVE_KEY="$LIVE_DIR/privkey.pem"
+WEBROOT="/var/www/html"
+LOCK="/run/lock/my-3x-ui-acme-renewal-$DOMAIN.lock"
+exec 9>"$LOCK"
+flock -n 9 || exit 0
+[[ -s "$LIVE_CERT" && -s "$LIVE_KEY" ]] || { echo "Live certificate/key missing" >&2; exit 1; }
+if openssl x509 -in "$LIVE_CERT" -noout -checkend 2592000 >/dev/null 2>&1; then
+  exit 0
+fi
+command -v curl >/dev/null 2>&1 || { echo "curl is required" >&2; exit 1; }
+if [[ ! -x "$ACME_BIN" ]]; then
+  curl -fsSL https://get.acme.sh | sh
+fi
+[[ -x "$ACME_BIN" ]] || { echo "acme.sh installation failed" >&2; exit 1; }
+"$ACME_BIN" --set-default-ca --server letsencrypt
+if "$ACME_BIN" --list 2>/dev/null | awk -v d="$DOMAIN" 'NR>1 && $1==d {found=1} END{exit !found}'; then
+  "$ACME_BIN" --renew -d "$DOMAIN" --ecc
+else
+  "$ACME_BIN" --issue --server letsencrypt --keylength ec-384 -d "$DOMAIN" --webroot "$WEBROOT"
+fi
+install -d -m 700 "$LIVE_DIR"
+"$ACME_BIN" --install-cert -d "$DOMAIN" --ecc \
+  --key-file "$LIVE_KEY" \
+  --fullchain-file "$LIVE_CERT" \
+  --reloadcmd "systemctl restart x-ui && systemctl reload-or-restart nginx"
+chmod 600 "$LIVE_KEY"
+chmod 644 "$LIVE_CERT"
+openssl x509 -in "$LIVE_CERT" -noout -checkhost "$DOMAIN" >/dev/null
+openssl x509 -in "$LIVE_CERT" -noout -checkend 0 >/dev/null
+"$ACME_BIN" --install-cronjob
+RUNNER
+    chmod 700 "$local_runner"
+    cat > /etc/systemd/system/my-3x-ui-acme-renewal@.service <<'UNIT'
+[Unit]
+Description=Renew restored 3x-ui certificate for %i
+Wants=network-online.target
+After=network-online.target nginx.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/my-3x-ui-acme-renewal %i
+UNIT
+    cat > /etc/systemd/system/my-3x-ui-acme-renewal@.timer <<'UNIT'
+[Unit]
+Description=Daily renewal check for restored 3x-ui certificate %i
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=1h
+Persistent=true
+Unit=my-3x-ui-acme-renewal@%i.service
+
+[Install]
+WantedBy=timers.target
+UNIT
+    systemctl daemon-reload
+    systemctl enable --now "my-3x-ui-acme-renewal@${DOMAIN}.timer"
+    log INFO "Восстановленный сертификат сохранён без повторного выпуска. Автопродление запланировано: проверка ежедневно, выпуск не ранее чем за 30 дней до окончания."
+    exit 0
+  fi
   if [[ -n "$ROW" ]]; then
     CONFIG_FILE="$(record_config "$ROW")"
     [[ -s "$CONFIG_FILE" ]] || die "ACME-запись найдена, но конфигурация отсутствует: $CONFIG_FILE"
