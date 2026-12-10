@@ -117,6 +117,10 @@ if [[ "$ACTION" == production ]]; then
       REMOVE_ARGS=(-d "$DOMAIN")
       [[ "$ECC" -eq 1 ]] && REMOVE_ARGS+=(--ecc)
       "$ACME_BIN" --remove "${REMOVE_ARGS[@]}" || die "Не удалось удалить staging ACME-запись."
+      ACME_LIST="$(acme_list)"
+      if awk -v domain="$DOMAIN" 'NR > 1 && $1 == domain { found=1 } END { exit !found }' <<< "$ACME_LIST"; then
+        die "Staging ACME-запись осталась в списке после удаления; production-выпуск отменён."
+      fi
       ROW=""
     elif [[ "$CURRENT_SERVER" == *"acme-v02.api.letsencrypt.org"* ]]; then
       log INFO "Штатная production ACME-запись найдена."
