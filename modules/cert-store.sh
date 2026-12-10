@@ -3,6 +3,7 @@ set -Eeuo pipefail
 ACTION="${1:-}"
 DOMAIN="${DOMAIN:-}"
 CERT_STORE_URL="${CERT_STORE_URL:-}"
+CERT_STORE_PROXY="${CERT_STORE_PROXY:-}"
 STATE="/root/.local/share/my-3x-ui-cert-store"
 CERT="/root/cert/$DOMAIN/fullchain.pem"
 KEY="/root/cert/$DOMAIN/privkey.pem"
@@ -12,6 +13,10 @@ KEY="/root/cert/$DOMAIN/privkey.pem"
 [[ "$CERT_STORE_URL" =~ ^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/?$ ]] || { echo "Certificate store disabled: set a Worker HTTPS origin in CERT_STORE_URL." >&2; exit 3; }
 CERT_STORE_URL="${CERT_STORE_URL%/}"
 for c in curl openssl python3 base64 sha256sum ssh-keygen; do command -v "$c" >/dev/null || { echo "Missing command: $c" >&2; exit 1; }; done
+if [[ -n "$CERT_STORE_PROXY" ]]; then
+  [[ "$CERT_STORE_PROXY" =~ ^socks5h?://[A-Za-z0-9.-]+:[0-9]{1,5}$ ]] || { echo "Invalid CERT_STORE_PROXY; expected socks5h://host:port." >&2; exit 2; }
+  curl(){ command curl --proxy "$CERT_STORE_PROXY" "$@"; }
+fi
 umask 077
 install -d -m 700 "$STATE"
 [[ "$ACTION" == check ]] || install -d -m 700 "/root/cert/$DOMAIN"
