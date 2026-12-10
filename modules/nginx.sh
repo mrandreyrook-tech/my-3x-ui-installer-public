@@ -99,6 +99,14 @@ EOF
     --key-file "$KEY" \
     --fullchain-file "$CERT" \
     --reloadcmd "$RELOAD_CMD"
+
+  # Install a narrow wrapper around acme.sh's fixed path. Only 3x-ui's
+  # interactive --renew -d DOMAIN --force call is intercepted; cron renewals,
+  # normal ACME commands and self-updates continue through the upstream client.
+  if [[ -n "$CERT_STORE_URL" ]]; then
+    DOMAIN="$DOMAIN" CERT_STORE_URL="$CERT_STORE_URL" CERT_STORE_PROXY="$CERT_STORE_PROXY" \
+      bash "$ROOT_DIR/modules/acme-wrapper.sh" install
+  fi
 else
   rm -f /etc/nginx/sites-enabled/reality-decoy
 fi
