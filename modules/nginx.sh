@@ -78,16 +78,20 @@ EOF
   install -d -m 755 /etc/nginx/sites-enabled
   ln -sfn "$REALITY_SITE" /etc/nginx/sites-enabled/reality-decoy
 
-  # Reuse the acme.sh installation created by 3x-ui's built-in Let's Encrypt
-  # workflow. This only registers Nginx deployment/reload on renewal; it does
-  # not issue or renew a second certificate.
+  # Register the Nginx deploy hook only when upstream acme.sh already has
+  # renewal state for this domain. A certificate restored from Cert Store is
+  # not an acme.sh issuance record; --install-cert cannot import it.
   ACME_BIN="/root/.acme.sh/acme.sh"
-  [[ -x "$ACME_BIN" ]] || die "Не найден acme.sh: $ACME_BIN"
-  RELOAD_CMD="nginx -t && systemctl restart x-ui && systemctl reload-or-restart nginx"
-  "$ACME_BIN" --install-cert -d "$DOMAIN" \
-    --key-file "$KEY" \
-    --fullchain-file "$CERT" \
-    --reloadcmd "$RELOAD_CMD"
+  if [[ -x "$ACME_BIN" ]] && "$ACME_BIN" --list 2>/dev/null | awk 'NR > 1 {print $1}' | grep -Fxq "$DOMAIN"; then
+    RELOAD_CMD="nginx -t && systemctl restart x-ui && systemctl reload-or-restart nginx"
+    "$ACME_BIN" --install-cert -d "$DOMAIN" \
+      --key-file "$KEY" \
+      --fullchain-file "$CERT" \
+      --reloadcmd "$RELOAD_CMD"
+    log INFO "Nginx deploy hook зарегистрирован в upstream acme.sh для $DOMAIN."
+  else
+    log WARN "Для $DOMAIN нет записи выпуска в acme.sh. Восстановленный сертификат работает, но ACME-продление и deploy hook пока не настроены. Не запускай Force Renew до создания штатной ACME-записи через меню 3x-ui."
+  fi
 else
   rm -f /etc/nginx/sites-enabled/reality-decoy
 fi
