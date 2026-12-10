@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Create a native acme.sh renewal record for a certificate restored from Cert Store.
+# Staging mode is deliberately isolated from the live certificate and Filebase backup.
+set -Eeuo pipefail
+
+ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=../lib/common.sh
+source "$ROOT_DIR/lib/common.sh"
+# shellcheck source=../config/settings.sh
+source "$ROOT_DIR/config/settings.sh"
+ensure_logging
+require_root
+
+ACTION="${1:-}"
+DOMAIN="${DOMAIN:-}"
+ACME_BIN="/root/.acme.sh/acme.sh"
+WEBROOT="/var/www/html"
+LIVE_CERT="/root/cert/$DOMAIN/fullchain.pem"
+LIVE_KEY="/root/cert/$DOMAIN/privkey.pem"
+STAGING_DIR="/root/cert/$DOMAIN-acme-staging"
+STAGING_CERT="$STAGING_DIR/fullchain.pem"
+STAGING_KEY="$STAGING_DIR/privkey.pem"
+
+[[ "$DOMAIN" =~ ^([A-Za-z0-9-]+\.)+[A-Za-z]{2,}$ ]] || die "Некорректный DOMAIN."
+[[ -d "$WEBROOT" ]] || die "Не найден Nginx webroot: $WEBROOT"
+[[ -s "$LIVE_CERT" && -s "$LIVE_KEY" ]] || die "Не найден действующий восстановленный сертификат/ключ."
+
+case "$ACTION" in
+  staging)
+    if [[ ! -x "$ACME_BIN" ]]; then
+      log INFO "Устанавливаю официальный acme.sh в /root/.acme.sh."
+      curl -fsSL https://get.acme.sh | sh
+    fi
+    [[ -x "$ACME_BIN" ]] || die "Официальный acme.sh не установился."
+    if "$ACME_BIN" --list 2>/dev/null | awk 'NR > 1 {print $1}' | grep -Fxq "$DOMAIN"; then
+      CURRENT_SERVER="$(grep -h '^Le_API=' "/root/.acme.sh/$DOMAIN"_*/"$DOMAIN".conf "/root/.acme.sh/$DOMAIN/$DOMAIN.conf" 2>/dev/null | tail -n1 | cut -d= -f2- | tr -d '"')"
+      [[ "$CURRENT_SERVER" == *"acme-staging-v02.api.letsencrypt.org"* ]] || die "Для домена уже есть ACME-запись не staging. Не перезаписываю её."
+      log INFO "Staging ACME-запись уже существует; повторный выпуск не требуется."
+    else
+      "$ACME_BIN" --set-default-ca --server letsencrypt_test
+      "$ACME_BIN" --issue --server letsencrypt_test --keylength ec-256 -d "$DOMAIN" --webroot "$WEBROOT"
+    fi
+    install -d -m 700 "$STAGING_DIR"
+    "$ACME_BIN" --install-cert -d "$DOMAIN" \
+      --key-file "$STAGING_KEY" \
+      --fullchain-file "$STAGING_CERT" \
+      --reloadcmd "true"
+    chmod 600 "$STAGING_KEY"
+    chmod 644 "$STAGING_CERT"
+    openssl x509 -in "$STAGING_CERT" -noout -checkhost "$DOMAIN" >/dev/null || die "Staging-сертификат не соответствует домену."
+    openssl pkey -in "$STAGING_KEY" -pubout -outform DER > /tmp/acme-renewal-key.pub
+    openssl x509 -in "$STAGING_CERT" -pubkey -noout | openssl pkey -pubin -outform DER > /tmp/acme-renewal-cert.pub
+    cmp -s /tmp/acme-renewal-key.pub /tmp/acme-renewal-cert.pub || die "Staging-сертификат и ключ не совпадают."
+    rm -f /tmp/acme-renewal-key.pub /tmp/acme-renewal-cert.pub
+    log INFO "Создана штатная staging ACME-запись. Рабочий сертификат и Filebase не затронуты."
+    log INFO "Staging-файлы: $STAGING_CERT и $STAGING_KEY"
+    log INFO "Теперь можно проверить x-ui → SSL Certificate Management → Force Renew."
+    ;;
+  *)
+    die "Использование: DOMAIN=example.com bash modules/acme-renewal.sh staging"
+    ;;
+esac
