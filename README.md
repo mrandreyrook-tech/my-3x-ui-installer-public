@@ -183,12 +183,12 @@ DOMAIN=restart.sytes.net bash modules/acme-renewal.sh staging
 
 Для staging используется ключ ECDSA `ec-384` (актуальный рекомендуемый размер); при установке hook явно передаётся флаг `--ecc`.
 
-- `/root/cert/<domain>-acme-staging/fullchain.pem`
-- `/root/cert/<domain>-acme-staging/privkey.pem`
+- `/root/cert-staging/<domain>/fullchain.pem`
+- `/root/cert-staging/<domain>/privkey.pem`
 
-Текущий рабочий сертификат в `/root/cert/<domain>/` не заменяется. Cert Store не затрагивается: staging-сертификаты не проходят проверку доверенной цепочки в синхронизаторе, поэтому не могут стать резервной копией рабочего сертификата.
+Текущий рабочий сертификат в `/root/cert/<domain>/` не заменяется. Staging-файлы хранятся вне `/root/cert/`, поскольку меню 3x-ui считает каждый каталог внутри `/root/cert/` отдельным доменом. Cert Store не затрагивается: staging-сертификаты не проходят проверку доверенной цепочки в синхронизаторе, поэтому не могут стать резервной копией рабочего сертификата.
 
-После успешного bootstrap домен появится в штатном списке `x-ui` → `SSL Certificate Management`. Можно проверить `Force Renew`: upstream 3x-ui вызовет обычный `acme.sh --renew -d <domain> --force`, а acme.sh использует сохранённый staging CA, webroot и install hook. В этой проверке ожидаемо будет выпущен недоверенный staging-сертификат — он останется только в каталоге `-acme-staging`.
+После успешного bootstrap домен появится в штатном списке `x-ui` → `SSL Certificate Management`. Можно проверить `Force Renew`: upstream 3x-ui вызовет обычный `acme.sh --renew -d <domain> --force`, а acme.sh использует сохранённый staging CA, webroot и install hook. В этой проверке ожидаемо будет выпущен недоверенный staging-сертификат — он останется только в каталоге `/root/cert-staging/<domain>/`.
 
 **Не запускай staging bootstrap на рабочем VPS.** Он меняет default CA в acme.sh тестовой VM на Let's Encrypt staging. Для боевого домена требуется отдельный production-выпуск и регистрация hook на реальные пути; это отдельный этап, потому что он заменяет действующий сертификат и может расходовать лимит CA.
 
