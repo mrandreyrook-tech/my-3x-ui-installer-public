@@ -78,19 +78,27 @@ EOF
   install -d -m 755 /etc/nginx/sites-enabled
   ln -sfn "$REALITY_SITE" /etc/nginx/sites-enabled/reality-decoy
 
-  # Register the Nginx deploy hook only when upstream acme.sh already has
-  # renewal state for this domain. A certificate restored from Cert Store is
-  # not an acme.sh issuance record; --install-cert cannot import it.
-  ACME_BIN="/root/.acme.sh/acme.sh"
-  if [[ -x "$ACME_BIN" ]] && "$ACME_BIN" --list 2>/dev/null | awk 'NR > 1 {print $1}' | grep -Fxq "$DOMAIN"; then
-    RELOAD_CMD="nginx -t && systemctl restart x-ui && systemctl reload-or-restart nginx"
-    "$ACME_BIN" --install-cert -d "$DOMAIN" \
-      --key-file "$KEY" \
-      --fullchain-file "$CERT" \
-      --reloadcmd "$RELOAD_CMD"
-    log INFO "Nginx deploy hook зарегистрирован в upstream acme.sh для $DOMAIN."
+  if [[ "$OWNER_SITE" -eq 1 ]]; then
+    # A restored PEM pair does not recreate acme.sh renewal state. Ensure the
+    # owner profile always has a native production Let's Encrypt record so
+    # 3x-ui Force Renew and acme.sh's daily cron renew the real certificate.
+    DOMAIN="$DOMAIN" bash "$ROOT_DIR/modules/acme-renewal.sh" production
   else
-    log WARN "Для $DOMAIN нет записи выпуска в acme.sh. Восстановленный сертификат работает, но ACME-продление и deploy hook пока не настроены. Не запускай Force Renew до создания штатной ACME-записи через меню 3x-ui."
+    # Public profile: upstream 3x-ui should already have created its ACME record.
+    # Capture the full output before parsing to avoid grep -q/SIGPIPE with pipefail.
+    ACME_BIN="/root/.acme.sh/acme.sh"
+    ACME_LIST=""
+    [[ -x "$ACME_BIN" ]] && ACME_LIST="$("$ACME_BIN" --list 2>/dev/null || true)"
+    if awk -v domain="$DOMAIN" 'NR > 1 && $1 == domain { found=1 } END { exit !found }' <<< "$ACME_LIST"; then
+      RELOAD_CMD="nginx -t && systemctl restart x-ui && systemctl reload-or-restart nginx"
+      "$ACME_BIN" --install-cert -d "$DOMAIN" \
+        --key-file "$KEY" \
+        --fullchain-file "$CERT" \
+        --reloadcmd "$RELOAD_CMD"
+      log INFO "Nginx deploy hook зарегистрирован в upstream acme.sh для $DOMAIN."
+    else
+      log WARN "Для $DOMAIN не найдена штатная ACME-запись; автоматическое продление не настроено."
+    fi
   fi
 else
   rm -f /etc/nginx/sites-enabled/reality-decoy
