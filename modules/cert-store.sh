@@ -365,6 +365,7 @@ PY
   }
   certificate_upload
   exit 0
+fi
 
 [[ "$ACTION" == "store" ]] || { echo "Unsupported action: $ACTION" >&2; exit 2; }
 [[ -s "$CERT" && -s "$KEY" ]] || { echo "No certificate files to store." >&2; exit 3; }
