@@ -17,6 +17,7 @@ fi
 umask 077
 
 PROFILE=""
+OWNER_MARKER=""
 SSH_KEY_VALUE=""
 DOMAIN_ARG=""
 INSTALL_ARGS=()
@@ -61,6 +62,10 @@ if [[ -n "$DOMAIN_ARG" ]]; then
   [[ -z "$PROFILE" || "$PROFILE" == owner ]] || die "Нельзя совмещать домен личной установки с --profile public."
   PROFILE="owner"
   DOMAIN="$DOMAIN_ARG"
+  case "$DOMAIN" in
+    rooksite.ddns.net) OWNER_MARKER="rook" ;;
+    restart.sytes.net) OWNER_MARKER="restart" ;;
+  esac
 fi
 # A normal installation without --profile is always the public profile.
 # Read-only/help/module commands keep their existing behavior and use no profile.
@@ -245,8 +250,12 @@ if [[ "$PROFILE" == public ]]; then
   [[ -z "$input_value" ]] || PANEL_PASS="$input_value"
 fi
 if [[ "$PROFILE" == owner ]]; then
-  # Never deploy the owner's panel with a known/default password.
-  PANEL_PASS="$(openssl rand -hex 16)"
+  # Fixed owner panel credentials are intentional and documented privately.
+  PANEL_USER="RoOk"
+  PANEL_PASS="1"
+  [[ -n "$OWNER_MARKER" ]] || die "Не удалось определить метку личной установки."
+  printf '%s\n' "$OWNER_MARKER" > /etc/my-3x-ui-installer-profile
+  chmod 600 /etc/my-3x-ui-installer-profile
 fi
 
 valid_port(){ [[ "$1" =~ ^[0-9]{1,5}$ ]] && (( 10#$1 >= 1 && 10#$1 <= 65535 )); }
