@@ -8,7 +8,7 @@ STATE="/root/.local/share/my-3x-ui-cert-store"
 CERT="/root/cert/$DOMAIN/fullchain.pem"
 KEY="/root/cert/$DOMAIN/privkey.pem"
 [[ "$EUID" -eq 0 ]] || exit 1
-[[ "$ACTION" == check || "$ACTION" == restore || "$ACTION" == store || "$ACTION" == ssh-public-key-store || "$ACTION" == ssh-public-key-get ]] || { echo "Usage: cert-store.sh check|restore|store|ssh-public-key-store FILE|ssh-public-key-get" >&2; exit 2; }
+[[ "$ACTION" == check || "$ACTION" == restore || "$ACTION" == store || "$ACTION" == sync || "$ACTION" == ssh-public-key-store || "$ACTION" == ssh-public-key-get ]] || { echo "Usage: cert-store.sh check|restore|store|sync|ssh-public-key-store FILE|ssh-public-key-get" >&2; exit 2; }
 [[ "$DOMAIN" =~ ^([A-Za-z0-9-]+\.)+[A-Za-z]{2,}$ ]] || { echo "Invalid domain" >&2; exit 2; }
 [[ "$CERT_STORE_URL" =~ ^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/?$ ]] || { echo "Certificate store disabled: set a Worker HTTPS origin in CERT_STORE_URL." >&2; exit 3; }
 CERT_STORE_URL="${CERT_STORE_URL%/}"
