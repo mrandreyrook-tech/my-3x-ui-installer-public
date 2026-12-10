@@ -294,7 +294,7 @@ check_config(){
   check test -r "$ROOT_DIR/modules/cert-store.sh"
   CHECK_DESCRIPTION="domain is valid"
   if [[ "$DOMAIN" =~ ^([A-Za-z0-9-]+\.)+[A-Za-z]{2,}$ ]]; then check true; else check false; fi
-  for module in system ssh security 3x-ui bbr nginx cron htop verify; do
+  for module in system ssh security 3x-ui bbr nginx cron cert-sync htop verify; do
     CHECK_DESCRIPTION="modules/$module.sh exists"
     check test -r "$ROOT_DIR/modules/$module.sh"
   done
@@ -330,7 +330,7 @@ Options:
   --module NAME       Run one module directly (requires root).
 
 Available modules: system, ssh, security, 3x-ui, bbr,
-                   nginx, cron, htop, verify
+                   nginx, cron, cert-sync, htop, verify
 EOF
 }
 
@@ -379,7 +379,7 @@ fi
 
 if [[ -n "$MODULE_NAME" ]]; then
   case "$MODULE_NAME" in
-    system|ssh|security|3x-ui|bbr|nginx|cron|htop|verify) ;;
+    system|ssh|security|3x-ui|bbr|nginx|cron|cert-sync|htop|verify) ;;
     *) printf 'Unknown module: %s
 ' "$MODULE_NAME" >&2; list_modules >&2; exit 2 ;;
   esac
