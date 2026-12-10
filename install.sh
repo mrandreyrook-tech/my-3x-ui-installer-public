@@ -618,15 +618,7 @@ if [[ "$ZEROSSL_MODE" -eq 1 && "$CERT_RESTORED" -eq 0 ]]; then
   install -d -m 700 "/root/cert/$DOMAIN"
   ZERO_RELOAD_CMD="systemctl restart x-ui"
   if [[ -n "$CERT_STORE_URL" ]]; then
-    CERT_STORE_CLIENT="/usr/local/lib/my-3x-ui-installer/cert-store.sh"
-    install -d -m 700 "$(dirname "$CERT_STORE_CLIENT")"
-    install -o root -g root -m 700 "$ROOT_DIR/modules/cert-store.sh" "$CERT_STORE_CLIENT"
-    ZERO_RELOAD_ENV="DOMAIN=$(printf %q "$DOMAIN") CERT_STORE_URL=$(printf %q "$CERT_STORE_URL")"
-    if [[ -n "$CERT_STORE_PROXY" ]]; then
-      printf -v ZERO_PROXY_ASSIGNMENT 'CERT_STORE_PROXY=%q' "$CERT_STORE_PROXY"
-      ZERO_RELOAD_ENV+=" $ZERO_PROXY_ASSIGNMENT"
-    fi
-    ZERO_RELOAD_CMD="(systemctl restart x-ui && $ZERO_RELOAD_ENV bash '$CERT_STORE_CLIENT' store) || logger -t my-3x-ui-cert-store 'ZeroSSL renewal completed but Filebase backup failed'"
+    ZERO_RELOAD_CMD="systemctl restart x-ui"
   fi
   "$ACME_BIN" --install-cert -d "$DOMAIN" \
     --key-file "$KEY" \
@@ -775,6 +767,12 @@ ${XRAY_RESTART_MINUTE} ${XRAY_RESTART_HOUR} * * * root /usr/local/x-ui/x-ui rest
 EOF
 chmod 644 "$CRON_FILE"
 systemctl enable --now cron
+
+# Daily owner-profile certificate backup synchronization is independent from ACME.
+if [[ "$TEST_MODE" -eq 0 && "$SKIP_CERT" -eq 0 && -n "$CERT_STORE_URL" ]]; then
+  DOMAIN="$DOMAIN" CERT_STORE_URL="$CERT_STORE_URL" CERT_STORE_PROXY="$CERT_STORE_PROXY" \
+    bash "$ROOT_DIR/modules/cert-sync.sh" install
+fi
 
 # Install a basic fail2ban sshd jail without overwriting distro defaults.
 backup_file /etc/fail2ban/jail.d/sshd.local
