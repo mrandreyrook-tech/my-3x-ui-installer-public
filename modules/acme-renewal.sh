@@ -111,7 +111,7 @@ ROW="$(record_row)"
 
 if [[ "$ACTION" == production ]]; then
   "$ACME_BIN" --set-default-ca --server letsencrypt
-  if [[ "$RESTORED_CERT" -eq 1 ]]; then
+  if [[ "$RESTORED_CERT" -eq 1 && -z "$ROW" ]]; then
     # Cert Store restores the live certificate/key, but intentionally does not
     # restore acme.sh account/domain state. Never issue immediately just to
     # recreate that state: schedule first enrollment for the renewal window.
