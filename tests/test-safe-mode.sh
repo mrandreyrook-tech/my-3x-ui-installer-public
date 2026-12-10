@@ -86,6 +86,13 @@ grep -Fq 'restart.sytes.net) OWNER_MARKER="restart"' "$INSTALLER" ||
 grep -Fq 'PANEL_USER="u$(od -An -N6 -tx1 /dev/urandom' "$INSTALLER" &&
 grep -Fq 'PANEL_PASS="$(od -An -N16 -tx1 /dev/urandom' "$INSTALLER" ||
   fail "public profile must retain random panel credentials"
+grep -Fq 'while true; do' "$INSTALLER" &&
+grep -Fq 'Неверный ввод. Ответь y или n.' "$INSTALLER" &&
+grep -Fq 'y|Y) break ;;' "$INSTALLER" &&
+grep -Fq 'n|N) die "Проверка root-входа по ключу не подтверждена;' "$INSTALLER" ||
+  fail "SSH key confirmation must retry invalid input and handle y/n explicitly"
+pass "SSH key confirmation retries invalid input and accepts only y or n"
+
 pass "owner credentials and domain markers are fixed; public credentials remain random"
 
 grep -Fq 'unset HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy' "$ROOT_DIR/bootstrap.sh" ||
