@@ -14,6 +14,18 @@ require_root
 
 ACTION="${1:-}"
 RESTORED_CERT=0
+CERT_REPORT_FILE="${CERT_REPORT_FILE:-/run/my-3x-ui-cert-report.env}"
+cert_report_set() {
+  local key="$1" value="$2"
+  [[ -n "$CERT_REPORT_FILE" && "$key" =~ ^CERT_[A-Z_]+$ && "$value" =~ ^[a-z_]+$ ]] || return 1
+  if [[ -f "$CERT_REPORT_FILE" ]]; then
+    if grep -q "^${key}=" "$CERT_REPORT_FILE"; then
+      sed -i "s/^${key}=.*/${key}=${value}/" "$CERT_REPORT_FILE"
+    else
+      printf '%s=%s\\n' "$key" "$value" >> "$CERT_REPORT_FILE"
+    fi
+  fi
+}
 for arg in "${@:2}"; do
   case "$arg" in
     --restored) RESTORED_CERT=1 ;;
@@ -184,6 +196,7 @@ WantedBy=timers.target
 UNIT
     systemctl daemon-reload
     systemctl enable --now "my-3x-ui-acme-renewal@${DOMAIN}.timer"
+    cert_report_set CERT_ACME checked_no_issue
     log INFO "Восстановленный сертификат сохранён без повторного выпуска. Автопродление запланировано: проверка ежедневно, выпуск не ранее чем за 30 дней до окончания."
     exit 0
   fi
@@ -211,7 +224,9 @@ UNIT
         log WARN "Рабочий сертификат истёк или повреждён; выполняю штатное production-продление."
         RENEW_ARGS=(-d "$DOMAIN" --force)
         [[ "$ECC" -eq 1 ]] && RENEW_ARGS+=(--ecc)
+        cert_report_set CERT_ACME started
         "$ACME_BIN" --renew "${RENEW_ARGS[@]}" || die "Не удалось обновить production-сертификат."
+        cert_report_set CERT_ACME renewed
       fi
       install_live_hook "$([[ "$ECC" -eq 1 ]] && printf ecc || printf rsa)"
       "$ACME_BIN" --install-cronjob || die "Не удалось установить cron штатного acme.sh."
@@ -224,7 +239,9 @@ UNIT
 
   log INFO "Создаю штатную production ACME-запись Let's Encrypt через Nginx webroot."
   "$ACME_BIN" --set-default-ca --server letsencrypt
+  cert_report_set CERT_ACME started
   "$ACME_BIN" --issue --server letsencrypt --keylength ec-384 -d "$DOMAIN" --webroot "$WEBROOT" || die "Let's Encrypt не выдал production-сертификат. Проверь DNS, reverse proxy и доступность HTTP-01."
+  cert_report_set CERT_ACME issued
   install_live_hook ecc
   "$ACME_BIN" --install-cronjob || die "Не удалось установить cron штатного acme.sh."
   log INFO "Production-сертификат установлен в $LIVE_DIR; штатное автоматическое продление и Force Renew используют production CA."
