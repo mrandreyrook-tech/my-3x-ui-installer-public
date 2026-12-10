@@ -168,6 +168,28 @@ DOMAIN=restart.sytes.net
 
 Ручной пункт 3x-ui `SSL Certificate Management → Force Renew` остаётся полностью штатным: исходники 3x-ui и `acme.sh` не изменяются и не перехватываются. Он доступен для домена только после создания штатной ACME-записи. После ручного или автоматического продления новая резервная копия появится при следующем ежедневном запуске Cron.
 
+
+## Проверка штатного ACME-продления после восстановления сертификата
+
+Восстановленный из Cert Store сертификат сам по себе не восстанавливает внутреннее состояние ACME-клиента: для продления нужны сохранённая ACME-запись домена и параметры challenge. Импортировать только PEM-файлы командой `--install-cert` нельзя.
+
+Для проверки на отдельной тестовой VM есть изолированный bootstrap staging-режима:
+
+```bash
+DOMAIN=restart.sytes.net bash modules/acme-renewal.sh staging
+```
+
+Скрипт устанавливает официальный upstream `acme.sh`, создаёт ACME-запись Let's Encrypt staging через существующий Nginx webroot `/var/www/html` и регистрирует install hook в отдельные пути:
+
+- `/root/cert/<domain>-acme-staging/fullchain.pem`
+- `/root/cert/<domain>-acme-staging/privkey.pem`
+
+Текущий рабочий сертификат в `/root/cert/<domain>/` не заменяется. Cert Store не затрагивается: staging-сертификаты не проходят проверку доверенной цепочки в синхронизаторе, поэтому не могут стать резервной копией рабочего сертификата.
+
+После успешного bootstrap домен появится в штатном списке `x-ui` → `SSL Certificate Management`. Можно проверить `Force Renew`: upstream 3x-ui вызовет обычный `acme.sh --renew -d <domain> --force`, а acme.sh использует сохранённый staging CA, webroot и install hook. В этой проверке ожидаемо будет выпущен недоверенный staging-сертификат — он останется только в каталоге `-acme-staging`.
+
+**Не запускай staging bootstrap на рабочем VPS.** Он меняет default CA в acme.sh тестовой VM на Let's Encrypt staging. Для боевого домена требуется отдельный production-выпуск и регистрация hook на реальные пути; это отдельный этап, потому что он заменяет действующий сертификат и может расходовать лимит CA.
+
 ## Важно
 
 - До установки направь A-запись домена на IPv4 VPS и открой TCP/80.
