@@ -82,7 +82,6 @@ EOF
     # A restored PEM pair does not recreate acme.sh renewal state. Ensure the
     # owner profile always has a native production Let's Encrypt record so
     # 3x-ui Force Renew and acme.sh's daily cron renew the real certificate.
-    DOMAIN="$DOMAIN" bash "$ROOT_DIR/modules/acme-renewal.sh" production
   else
     # Public profile: upstream 3x-ui should already have created its ACME record.
     # Capture the full output before parsing to avoid grep -q/SIGPIPE with pipefail.
@@ -111,6 +110,10 @@ systemctl reload nginx
 systemctl is-active --quiet nginx || die "Nginx не запущен."
 VIDEO_PAGE="$(curl -fsS -H "Host: $DOMAIN" http://127.0.0.1/)" || die "Не удалось получить страницу VideoVault через Nginx."
 grep -Fq "$PAGE_MARKER" <<< "$VIDEO_PAGE" || die "Nginx отдаёт страницу, но маркер $PAGE_MARKER не найден."
+if [[ "$TEST_MODE" -eq 0 && "$OWNER_SITE" -eq 1 ]]; then
+  # The HTTP-01 webroot must be served by the active Nginx instance.
+  DOMAIN="$DOMAIN" bash "$ROOT_DIR/modules/acme-renewal.sh" production
+fi
 log INFO "$SITE_NAME установлен: http://$DOMAIN/"
 if [[ "$TEST_MODE" -eq 0 ]]; then
   log INFO "Локальный TLS decoy Nginx слушает $NGINX_REALITY_LISTEN."
