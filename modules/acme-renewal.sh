@@ -17,7 +17,8 @@ ACME_BIN="/root/.acme.sh/acme.sh"
 WEBROOT="/var/www/html"
 LIVE_CERT="/root/cert/$DOMAIN/fullchain.pem"
 LIVE_KEY="/root/cert/$DOMAIN/privkey.pem"
-STAGING_DIR="/root/cert/$DOMAIN-acme-staging"
+STAGING_DIR="/root/cert-staging/$DOMAIN"
+LEGACY_STAGING_DIR="/root/cert/$DOMAIN-acme-staging"
 STAGING_CERT="$STAGING_DIR/fullchain.pem"
 STAGING_KEY="$STAGING_DIR/privkey.pem"
 
@@ -39,6 +40,15 @@ case "$ACTION" in
     else
       "$ACME_BIN" --set-default-ca --server letsencrypt_test
       "$ACME_BIN" --issue --server letsencrypt_test --keylength ec-384 -d "$DOMAIN" --webroot "$WEBROOT"
+    fi
+    # Keep staging output outside /root/cert: x-ui enumerates every
+    # first-level directory there as a selectable certificate domain.
+    if [[ -d "$LEGACY_STAGING_DIR" && ! -e "$STAGING_DIR" ]]; then
+      install -d -m 700 "$(dirname "$STAGING_DIR")"
+      mv -- "$LEGACY_STAGING_DIR" "$STAGING_DIR"
+      log INFO "Перенесён старый staging-каталог за пределы /root/cert."
+    elif [[ -e "$LEGACY_STAGING_DIR" && -e "$STAGING_DIR" ]]; then
+      die "Одновременно существуют старый и новый staging-каталоги; автоматический перенос отменён."
     fi
     install -d -m 700 "$STAGING_DIR"
     "$ACME_BIN" --install-cert -d "$DOMAIN" --ecc \
