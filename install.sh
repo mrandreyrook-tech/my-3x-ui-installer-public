@@ -608,6 +608,9 @@ if ! command -v x-ui >/dev/null 2>&1; then
     XUI_ACME_HTTP_PORT=80 \
     bash <(curl -fsSL https://raw.githubusercontent.com/MHSanaei/3x-ui/main/install.sh)
   )
+  if [[ "$TEST_MODE" -eq 0 && "$SKIP_CERT" -eq 0 && "$ZEROSSL_MODE" -eq 0 && "$CERT_RESTORED" -eq 0 ]]; then
+    cert_report_set CERT_ACME upstream_requested
+  fi
 
   if [[ "$NGINX_RESTART_REQUIRED" -eq 1 && "$ZEROSSL_MODE" -eq 0 ]]; then
     log "Сертификат выпущен. Запускаю Nginx обратно."
