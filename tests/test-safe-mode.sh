@@ -74,9 +74,16 @@ grep -Fq 'if "$RUNNER"; then' "$ROOT_DIR/modules/cert-sync.sh" ||
   fail "Cert Store must attempt an initial safe backup synchronization during installation"
 pass "Cert Store performs an initial backup sync and retains daily retry"
 
-grep -Fq 'PANEL_PASS="$(openssl rand -hex 16)"' "$INSTALLER" ||
-  fail "owner profile must not use a known/default panel password"
-pass "owner profile generates a strong random panel password"
+grep -Fq 'PANEL_USER="RoOk"' "$INSTALLER" &&
+grep -Fq 'PANEL_PASS="1"' "$INSTALLER" ||
+  fail "owner profile must use the requested panel credentials"
+grep -Fq 'rooksite.ddns.net) OWNER_MARKER="rook"' "$INSTALLER" &&
+grep -Fq 'restart.sytes.net) OWNER_MARKER="restart"' "$INSTALLER" ||
+  fail "owner domains must select their matching installation marker"
+grep -Fq 'PANEL_USER="u$(od -An -N6 -tx1 /dev/urandom' "$INSTALLER" &&
+grep -Fq 'PANEL_PASS="$(od -An -N16 -tx1 /dev/urandom' "$INSTALLER" ||
+  fail "public profile must retain random panel credentials"
+pass "owner credentials and domain markers are fixed; public credentials remain random"
 
 grep -Fq 'unset HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy' "$ROOT_DIR/bootstrap.sh" ||
   fail "bootstrap must prevent inherited proxies from redirecting ordinary network traffic"
