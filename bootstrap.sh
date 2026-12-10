@@ -6,27 +6,23 @@ if [[ "$EUID" -ne 0 ]]; then
   exit 1
 fi
 
-# Reuse a pre-established SOCKS tunnel for bootstrap, upstream installers,
-# ACME and Cert Store.
+# Keep ordinary system and installer traffic direct. CERT_STORE_PROXY is
+# passed only to cert-store.sh, which applies it explicitly to Worker/Filebase
+# requests. Do not let an inherited proxy redirect APT, GitHub or ACME traffic.
+unset HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy
+unset NO_PROXY no_proxy
+
 if [[ -n "${CERT_STORE_PROXY:-}" ]]; then
   [[ "$CERT_STORE_PROXY" =~ ^socks5h?://[A-Za-z0-9.-]+:[0-9]{1,5}$ ]] || {
     echo "CERT_STORE_PROXY должен иметь формат socks5h://host:port." >&2
     exit 2
   }
-  export HTTP_PROXY="$CERT_STORE_PROXY"
-  export HTTPS_PROXY="$CERT_STORE_PROXY"
-  export ALL_PROXY="$CERT_STORE_PROXY"
-  export http_proxy="$CERT_STORE_PROXY"
-  export https_proxy="$CERT_STORE_PROXY"
-  export all_proxy="$CERT_STORE_PROXY"
-  export NO_PROXY="${NO_PROXY:+$NO_PROXY,}localhost,127.0.0.1,::1"
-  export no_proxy="$NO_PROXY"
 fi
 
 DIR="$(mktemp -d /root/3x-ui-public.XXXXXX)"
 trap 'rm -rf -- "$DIR"' EXIT
 
-curl -fsSL https://codeload.github.com/mrandreyrook-tech/my-3x-ui-installer-public/tar.gz/refs/heads/main -o "$DIR/project.tar.gz"
+curl --noproxy "*" -fsSL https://codeload.github.com/mrandreyrook-tech/my-3x-ui-installer-public/tar.gz/refs/heads/main -o "$DIR/project.tar.gz"
 tar -xzf "$DIR/project.tar.gz" --strip-components=1 -C "$DIR"
 cd "$DIR"
 source ./run-install.sh "$@"
