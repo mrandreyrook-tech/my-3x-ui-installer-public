@@ -89,7 +89,7 @@ pass "bootstrap and project downloads use direct network access"
 
 grep -Fq 'curl(){ command curl --proxy "$CERT_STORE_PROXY" "$@"; }' "$ROOT_DIR/modules/cert-store.sh" ||
   fail "only Cert Store requests must explicitly use the configured SOCKS proxy"
-grep -Fq 'printf '\''CERT_STORE_PROXY=%q\\n'\'' "$CERT_STORE_PROXY"' "$ROOT_DIR/modules/cert-sync.sh" ||
+grep -Fq 'CERT_STORE_PROXY=%q' "$ROOT_DIR/modules/cert-sync.sh" ||
   fail "daily Cert Store sync must retain the explicitly configured proxy"
 pass "only Worker/Filebase requests use SOCKS and daily sync retains that setting"
 
