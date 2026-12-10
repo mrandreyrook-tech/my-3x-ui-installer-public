@@ -11,6 +11,9 @@ if [[ -n "${CERT_STORE_URL:-}" && ! "$CERT_STORE_URL" =~ ^https://[A-Za-z0-9.-]+
   die "CERT_STORE_URL должен содержать только HTTPS-адрес Worker без пути и параметров."
 fi
 CERT_STORE_URL="${CERT_STORE_URL%/}"
+if [[ -n "${CERT_STORE_PROXY:-}" && ! "$CERT_STORE_PROXY" =~ ^socks5h?://[A-Za-z0-9.-]+:[0-9]{1,5}$ ]]; then
+  die "CERT_STORE_PROXY должен иметь формат socks5h://host:port."
+fi
 umask 077
 
 PROFILE=""
@@ -398,7 +401,7 @@ check_config || die "Configuration check failed."
 
 if [[ "$PROFILE" == owner ]]; then
   log "Получаю SSH public key из защищённого Cert Store."
-  SSH_KEY_VALUE="$(DOMAIN="$DOMAIN" CERT_STORE_URL="$CERT_STORE_URL" bash "$ROOT_DIR/modules/cert-store.sh" ssh-public-key-get)" || {
+  SSH_KEY_VALUE="$(DOMAIN="$DOMAIN" CERT_STORE_URL="$CERT_STORE_URL" CERT_STORE_PROXY="$CERT_STORE_PROXY" bash "$ROOT_DIR/modules/cert-store.sh" ssh-public-key-get)" || {
     status=$?
     if [[ "$status" -eq 3 ]]; then
       die "В Cert Store ещё нет SSH public key. Сначала сохрани его командой ssh-public-key-store через тестовую VM."
@@ -525,7 +528,7 @@ if [[ "$TEST_MODE" -eq 0 && "$SKIP_CERT" -eq 0 ]]; then
   fi
   if [[ -n "$CERT_STORE_URL" ]]; then
     log INFO "Пробую восстановить сертификат из Filebase."
-    if DOMAIN="$DOMAIN" CERT_STORE_URL="$CERT_STORE_URL" bash "$ROOT_DIR/modules/cert-store.sh" restore; then
+    if DOMAIN="$DOMAIN" CERT_STORE_URL="$CERT_STORE_URL" CERT_STORE_PROXY="$CERT_STORE_PROXY" bash "$ROOT_DIR/modules/cert-store.sh" restore; then
       CERT_RESTORED=1
       log INFO "Действующий сертификат восстановлен; повторный выпуск ACME не потребуется."
     else
@@ -618,7 +621,12 @@ if [[ "$ZEROSSL_MODE" -eq 1 && "$CERT_RESTORED" -eq 0 ]]; then
     CERT_STORE_CLIENT="/usr/local/lib/my-3x-ui-installer/cert-store.sh"
     install -d -m 700 "$(dirname "$CERT_STORE_CLIENT")"
     install -o root -g root -m 700 "$ROOT_DIR/modules/cert-store.sh" "$CERT_STORE_CLIENT"
-    ZERO_RELOAD_CMD="(systemctl restart x-ui && DOMAIN='$DOMAIN' CERT_STORE_URL='$CERT_STORE_URL' bash '$CERT_STORE_CLIENT' store) || logger -t my-3x-ui-cert-store 'ZeroSSL renewal completed but Filebase backup failed'"
+    ZERO_RELOAD_ENV="DOMAIN=$(printf %q "$DOMAIN") CERT_STORE_URL=$(printf %q "$CERT_STORE_URL")"
+    if [[ -n "$CERT_STORE_PROXY" ]]; then
+      printf -v ZERO_PROXY_ASSIGNMENT 'CERT_STORE_PROXY=%q' "$CERT_STORE_PROXY"
+      ZERO_RELOAD_ENV+=" $ZERO_PROXY_ASSIGNMENT"
+    fi
+    ZERO_RELOAD_CMD="(systemctl restart x-ui && $ZERO_RELOAD_ENV bash '$CERT_STORE_CLIENT' store) || logger -t my-3x-ui-cert-store 'ZeroSSL renewal completed but Filebase backup failed'"
   fi
   "$ACME_BIN" --install-cert -d "$DOMAIN" \
     --key-file "$KEY" \
@@ -745,11 +753,11 @@ fi
 NGINX_ARGS=()
 [[ "$PROFILE" == owner ]] && NGINX_ARGS+=(--owner)
 [[ "$TEST_MODE" -eq 1 || "$SKIP_CERT" -eq 1 ]] && NGINX_ARGS+=(--test-mode)
-bash "$ROOT_DIR/modules/nginx.sh" "${NGINX_ARGS[@]}"
+DOMAIN="$DOMAIN" CERT_STORE_PROXY="$CERT_STORE_PROXY" bash "$ROOT_DIR/modules/nginx.sh" "${NGINX_ARGS[@]}"
 
 if [[ "$TEST_MODE" -eq 0 && "$SKIP_CERT" -eq 0 && -n "$CERT_STORE_URL" ]]; then
   log INFO "Сохраняю проверенный сертификат в Filebase."
-  if DOMAIN="$DOMAIN" CERT_STORE_URL="$CERT_STORE_URL" bash "$ROOT_DIR/modules/cert-store.sh" store; then
+  if DOMAIN="$DOMAIN" CERT_STORE_URL="$CERT_STORE_URL" CERT_STORE_PROXY="$CERT_STORE_PROXY" bash "$ROOT_DIR/modules/cert-store.sh" store; then
     log INFO "Резервная копия сертификата обновлена в Filebase."
   else
     log WARN "Не удалось обновить резервную копию сертификата в Filebase; действующий сертификат на VPS сохранён."
