@@ -58,9 +58,12 @@ grep -Fq 'if [[ -n "$DOMAIN_ARG" ]]; then' "$INSTALLER" ||
   fail "an explicit owner domain must select the personal profile"
 grep -Fq 'restart.sytes.net|rooksite.ddns.net' "$INSTALLER" ||
   fail "only the two configured owner domains may select the personal profile"
+grep -Fq 'rook) DOMAIN_ARG="rooksite.ddns.net"' "$INSTALLER" &&
+grep -Fq 'restart) DOMAIN_ARG="restart.sytes.net"' "$INSTALLER" ||
+  fail "rook and restart aliases must select their matching owner domains"
 grep -Fq 'DOMAIN="$DOMAIN_ARG"' "$INSTALLER" ||
   fail "the selected owner domain must override the default domain"
-pass "owner-domain shorthand selects the personal profile and invalid stored certificates fall back to ACME"
+pass "rook/restart aliases select the matching owner domain; invalid stored certificates fall back to ACME"
 
 grep -Fq "curl --noproxy '*'" "$NGINX" ||
   fail "Nginx local page health check must bypass inherited proxies"
