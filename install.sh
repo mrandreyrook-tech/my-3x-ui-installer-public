@@ -747,14 +747,8 @@ NGINX_ARGS=()
 [[ "$TEST_MODE" -eq 1 || "$SKIP_CERT" -eq 1 ]] && NGINX_ARGS+=(--test-mode)
 DOMAIN="$DOMAIN" CERT_STORE_PROXY="$CERT_STORE_PROXY" bash "$ROOT_DIR/modules/nginx.sh" "${NGINX_ARGS[@]}"
 
-if [[ "$TEST_MODE" -eq 0 && "$SKIP_CERT" -eq 0 && -n "$CERT_STORE_URL" ]]; then
-  log INFO "Сохраняю проверенный сертификат в Filebase."
-  if DOMAIN="$DOMAIN" CERT_STORE_URL="$CERT_STORE_URL" CERT_STORE_PROXY="$CERT_STORE_PROXY" bash "$ROOT_DIR/modules/cert-store.sh" store; then
-    log INFO "Резервная копия сертификата обновлена в Filebase."
-  else
-    log WARN "Не удалось обновить резервную копию сертификата в Filebase; действующий сертификат на VPS сохранён."
-  fi
-fi
+# Certificate backup is maintained only by the independent daily cert-sync task.
+# Do not overwrite an existing Filebase object during installation/restoration.
 
 # Cron is explicitly pinned to Moscow time; do not rely on system cron's timezone behavior.
 CRON_FILE="/etc/cron.d/my-3x-ui-xray-restart"
