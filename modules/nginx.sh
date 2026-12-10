@@ -78,11 +78,7 @@ EOF
   install -d -m 755 /etc/nginx/sites-enabled
   ln -sfn "$REALITY_SITE" /etc/nginx/sites-enabled/reality-decoy
 
-  if [[ "$OWNER_SITE" -eq 1 ]]; then
-    # A restored PEM pair does not recreate acme.sh renewal state. Ensure the
-    # owner profile always has a native production Let's Encrypt record so
-    # 3x-ui Force Renew and acme.sh's daily cron renew the real certificate.
-  else
+  if [[ "$OWNER_SITE" -eq 0 ]]; then
     # Public profile: upstream 3x-ui should already have created its ACME record.
     # Capture the full output before parsing to avoid grep -q/SIGPIPE with pipefail.
     ACME_BIN="/root/.acme.sh/acme.sh"
