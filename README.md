@@ -181,6 +181,8 @@ DOMAIN=restart.sytes.net bash modules/acme-renewal.sh staging
 
 Скрипт устанавливает официальный upstream `acme.sh`, создаёт ACME-запись Let's Encrypt staging через существующий Nginx webroot `/var/www/html` и регистрирует install hook в отдельные пути:
 
+Для staging используется ключ ECDSA `ec-384` (актуальный рекомендуемый размер); при установке hook явно передаётся флаг `--ecc`.
+
 - `/root/cert/<domain>-acme-staging/fullchain.pem`
 - `/root/cert/<domain>-acme-staging/privkey.pem`
 
