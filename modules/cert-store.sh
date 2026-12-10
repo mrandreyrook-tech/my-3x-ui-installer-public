@@ -48,7 +48,10 @@ serve_challenge(){
   local id="$1" token="$2"
   if systemctl is-active --quiet nginx; then
     local challenge_root="/var/www/html/.well-known/acme-challenge"
-    install -d -m 755 "$challenge_root"
+    install -d -o root -g root -m 755 "$challenge_root"
+    # Existing .well-known directories may have been created by acme.sh with
+    # restrictive permissions. Nginx must be able to traverse both levels.
+    chmod 755 /var/www/html/.well-known "$challenge_root"
     CHALLENGE_FILE="$challenge_root/$id"
     printf '%s\n' "$token" > "$CHALLENGE_FILE"
     chmod 644 "$CHALLENGE_FILE"
