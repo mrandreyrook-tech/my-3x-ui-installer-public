@@ -38,10 +38,10 @@ case "$ACTION" in
       log INFO "Staging ACME-запись уже существует; повторный выпуск не требуется."
     else
       "$ACME_BIN" --set-default-ca --server letsencrypt_test
-      "$ACME_BIN" --issue --server letsencrypt_test --keylength ec-256 -d "$DOMAIN" --webroot "$WEBROOT"
+      "$ACME_BIN" --issue --server letsencrypt_test --keylength ec-384 -d "$DOMAIN" --webroot "$WEBROOT"
     fi
     install -d -m 700 "$STAGING_DIR"
-    "$ACME_BIN" --install-cert -d "$DOMAIN" \
+    "$ACME_BIN" --install-cert -d "$DOMAIN" --ecc \
       --key-file "$STAGING_KEY" \
       --fullchain-file "$STAGING_CERT" \
       --reloadcmd "true"
