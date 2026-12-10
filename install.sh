@@ -586,6 +586,11 @@ fi
 
 if ! command -v x-ui >/dev/null 2>&1; then
   log "Установка последней стабильной версии 3x-ui официальным установщиком upstream."
+  UPSTREAM_CERT="/root/cert/$DOMAIN/fullchain.pem"
+  UPSTREAM_CERT_BEFORE=""
+  if [[ -s "$UPSTREAM_CERT" ]]; then
+    UPSTREAM_CERT_BEFORE="$(openssl x509 -in "$UPSTREAM_CERT" -noout -fingerprint -sha256 2>/dev/null | cut -d= -f2 || true)"
+  fi
 
   # The upstream installer invokes apt-get itself. Give it the same lock timeout
   # and wait for any package operation already running before handing off.
@@ -609,7 +614,15 @@ if ! command -v x-ui >/dev/null 2>&1; then
     bash <(curl -fsSL https://raw.githubusercontent.com/MHSanaei/3x-ui/main/install.sh)
   )
   if [[ "$TEST_MODE" -eq 0 && "$SKIP_CERT" -eq 0 && "$ZEROSSL_MODE" -eq 0 && "$CERT_RESTORED" -eq 0 ]]; then
-    cert_report_set CERT_ACME upstream_requested
+    UPSTREAM_CERT_AFTER=""
+    if [[ -s "$UPSTREAM_CERT" ]]; then
+      UPSTREAM_CERT_AFTER="$(openssl x509 -in "$UPSTREAM_CERT" -noout -fingerprint -sha256 2>/dev/null | cut -d= -f2 || true)"
+    fi
+    if [[ -n "$UPSTREAM_CERT_AFTER" && "$UPSTREAM_CERT_AFTER" != "$UPSTREAM_CERT_BEFORE" ]]; then
+      cert_report_set CERT_ACME issued
+    else
+      cert_report_set CERT_ACME upstream_requested
+    fi
   fi
 
   if [[ "$NGINX_RESTART_REQUIRED" -eq 1 && "$ZEROSSL_MODE" -eq 0 ]]; then
