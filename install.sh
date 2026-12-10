@@ -39,8 +39,8 @@ while (($#)); do
       DOMAIN_ARG="$2"
       shift 2
       ;;
-    restart.sytes.net|rooksite.ddns.net)
-      [[ -z "$DOMAIN_ARG" ]] || die "Домен указан более одного раза."
+    rook|restart|restart.sytes.net|rooksite.ddns.net)
+      [[ -z "$DOMAIN_ARG" ]] || die "Метка личной установки указана более одного раза."
       DOMAIN_ARG="$1"
       shift
       ;;
@@ -52,12 +52,16 @@ while (($#)); do
 done
 set -- "${INSTALL_ARGS[@]}"
 
-# Supplying one of the owner's domains selects the private installation profile.
-# The explicit --profile owner syntax remains supported for compatibility.
+# The short owner marker selects its matching domain. Full domains remain
+# accepted for backward compatibility, including through --domain.
+case "$DOMAIN_ARG" in
+  rook) DOMAIN_ARG="rooksite.ddns.net" ;;
+  restart) DOMAIN_ARG="restart.sytes.net" ;;
+esac
 if [[ -n "$DOMAIN_ARG" ]]; then
   case "$DOMAIN_ARG" in
     restart.sytes.net|rooksite.ddns.net) ;;
-    *) die "Личная установка разрешена только для restart.sytes.net или rooksite.ddns.net." ;;
+    *) die "Для личной установки укажи rook или restart." ;;
   esac
   [[ -z "$PROFILE" || "$PROFILE" == owner ]] || die "Нельзя совмещать домен личной установки с --profile public."
   PROFILE="owner"
@@ -333,9 +337,9 @@ Options:
   --zerossl           Run normal installation and issue a ZeroSSL certificate via acme.sh.
   --ssh-key KEY       Pass the SSH public key (public profile only).
   --profile public    Interactive public installation profile.
-  --profile owner     Personal ROOK installation profile.
-  --domain DOMAIN     Select personal installation for an allowed owner domain.
-  DOMAIN              Shorthand for --domain (restart.sytes.net or rooksite.ddns.net).
+  rook                Personal installation for rooksite.ddns.net.
+  restart             Personal installation for restart.sytes.net.
+  --domain DOMAIN     Select a personal domain (full domain or rook/restart alias).
   --ssh-key KEY       Pass the SSH public key (can be placed anywhere among options).
   --module NAME       Run one module directly (requires root).
 
