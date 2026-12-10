@@ -113,7 +113,11 @@ VIDEO_PAGE="$(curl --noproxy '*' --resolve "$DOMAIN:80:127.0.0.1" \
 grep -Fq "$PAGE_MARKER" <<< "$VIDEO_PAGE" || die "Nginx отдаёт страницу, но маркер $PAGE_MARKER не найден."
 if [[ "$TEST_MODE" -eq 0 && "$OWNER_SITE" -eq 1 ]]; then
   # The HTTP-01 webroot must be served by the active Nginx instance.
-  DOMAIN="$DOMAIN" bash "$ROOT_DIR/modules/acme-renewal.sh" production
+  if [[ "${CERT_RESTORED:-0}" == "1" ]]; then
+    DOMAIN="$DOMAIN" bash "$ROOT_DIR/modules/acme-renewal.sh" production --restored
+  else
+    DOMAIN="$DOMAIN" bash "$ROOT_DIR/modules/acme-renewal.sh" production
+  fi
 fi
 log INFO "$SITE_NAME установлен: http://$DOMAIN/"
 if [[ "$TEST_MODE" -eq 0 ]]; then
