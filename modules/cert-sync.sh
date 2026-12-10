@@ -56,7 +56,10 @@ set -Eeuo pipefail
 exec 9>/run/lock/my-3x-ui-cert-sync.lock
 flock -n 9 || exit 0
 [[ -r /etc/my-3x-ui-cert-store.env ]] || exit 1
+# Export the configuration variables to the child cert-store process.
+set -a
 source /etc/my-3x-ui-cert-store.env
+set +a
 exec bash /usr/local/lib/my-3x-ui-installer/cert-store.sh sync
 RUNNER_EOF
     chmod 700 "$RUNNER"
