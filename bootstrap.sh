@@ -13,8 +13,12 @@ if [[ -n "${CERT_STORE_PROXY:-}" ]]; then
     echo "CERT_STORE_PROXY должен иметь формат socks5h://host:port." >&2
     exit 2
   }
-  export HTTP_PROXY="$CERT_STORE_PROXY" HTTPS_PROXY="$CERT_STORE_PROXY" ALL_PROXY="$CERT_STORE_PROXY"
-  export http_proxy="$CERT_STORE_PROXY" https_proxy="$CERT_STORE_PROXY" all_proxy="$CERT_STORE_PROXY"
+  export HTTP_PROXY="$CERT_STORE_PROXY"
+  export HTTPS_PROXY="$CERT_STORE_PROXY"
+  export ALL_PROXY="$CERT_STORE_PROXY"
+  export http_proxy="$CERT_STORE_PROXY"
+  export https_proxy="$CERT_STORE_PROXY"
+  export all_proxy="$CERT_STORE_PROXY"
   export NO_PROXY="${NO_PROXY:+$NO_PROXY,}localhost,127.0.0.1,::1"
   export no_proxy="$NO_PROXY"
 fi
