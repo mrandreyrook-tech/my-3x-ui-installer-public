@@ -33,10 +33,16 @@ case "$ACTION" in
       curl -fsSL https://get.acme.sh | sh
     fi
     [[ -x "$ACME_BIN" ]] || die "Официальный acme.sh не установился."
-    if "$ACME_BIN" --list 2>/dev/null | awk 'NR > 1 {print $1}' | grep -Fxq "$DOMAIN"; then
-      CURRENT_SERVER="$(grep -h '^Le_API=' "/root/.acme.sh/$DOMAIN"_*/"$DOMAIN".conf "/root/.acme.sh/$DOMAIN/$DOMAIN.conf" 2>/dev/null | tail -n1 | cut -d= -f2- | tr -d '"')"
+    # Capture the complete list before parsing it. Avoid grep -q in a pipe
+    # under pipefail: early exit can SIGPIPE acme.sh and mis-detect the record.
+    ACME_LIST="$("$ACME_BIN" --list 2>/dev/null || true)"
+    if awk -v domain="$DOMAIN" 'NR > 1 && $1 == domain { found=1 } END { exit !found }' <<< "$ACME_LIST"; then
+      CONFIG_FILE="/root/.acme.sh/${DOMAIN}_ecc/${DOMAIN}.conf"
+      [[ -s "$CONFIG_FILE" ]] || CONFIG_FILE="/root/.acme.sh/$DOMAIN/$DOMAIN.conf"
+      [[ -s "$CONFIG_FILE" ]] || die "ACME-запись найдена, но конфигурационный файл не найден."
+      CURRENT_SERVER="$(sed -n "s/^Le_API=['\\\"]\\?//p" "$CONFIG_FILE" | tail -n1 | sed "s/['\\\"]$//")"
       [[ "$CURRENT_SERVER" == *"acme-staging-v02.api.letsencrypt.org"* ]] || die "Для домена уже есть ACME-запись не staging. Не перезаписываю её."
-      log INFO "Staging ACME-запись уже существует; повторный выпуск не требуется."
+      log INFO "Staging ACME-запись найдена."
     else
       "$ACME_BIN" --set-default-ca --server letsencrypt_test
       "$ACME_BIN" --issue --server letsencrypt_test --keylength ec-384 -d "$DOMAIN" --webroot "$WEBROOT"
