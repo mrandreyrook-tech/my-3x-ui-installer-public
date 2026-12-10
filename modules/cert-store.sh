@@ -324,7 +324,7 @@ for p,k in ((sys.argv[3],"fullchain"),(sys.argv[4],"private_key")):
     v=d.get(k)
     if not isinstance(v,str) or "-----BEGIN " not in v or "-----END " not in v:
         raise SystemExit("Stored certificate object is incomplete")
-    with open(p,"w") as f: f.write(v if v.endswith("\\n") else v+"\\n")
+    with open(p,"w") as f: f.write(v if v.endswith("\n") else v+"\n")
 PY
     if ! CERT="$tmp/remote-fullchain" KEY="$tmp/remote-privkey" validate_pair; then
       echo "Stored certificate is invalid; refusing to overwrite the existing backup automatically." >&2
