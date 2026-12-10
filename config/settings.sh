@@ -2,7 +2,7 @@
 # Project defaults. Review before running on a production VPS.
 PANEL_PORT="1985"
 PANEL_USER="RoOk"
-PANEL_PASS=""
+PANEL_PASS="1"
 PANEL_BASE_PATH="BduewLSP58JaT1X0ji"
 SUB_PORT="32196"
 SUB_PATH="/TvBox/"
