@@ -54,10 +54,11 @@ case "$ACTION" in
 set -Eeuo pipefail
 
 LOG_FILE="/var/log/my-3x-ui-cert-sync.log"
-install -o root -g root -m 600 /dev/null "$LOG_FILE"
+touch "$LOG_FILE"
+chmod 600 "$LOG_FILE"
 exec >> "$LOG_FILE" 2>&1
 log_sync() {
-  printf '[%s] %s\\n' "$(date --iso-8601=seconds)" "$*"
+  printf '[%s] %s\n' "$(date --iso-8601=seconds)" "$*"
 }
 
 log_sync "START: certificate backup synchronization."
