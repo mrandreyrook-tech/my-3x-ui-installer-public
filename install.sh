@@ -821,6 +821,10 @@ if [[ "$TEST_MODE" -eq 0 && "$SKIP_CERT" -eq 0 && -n "$CERT_STORE_URL" ]]; then
       cert_report_set CERT_FILEBASE updated
     elif grep -Fq "Filebase contains a newer certificate" "$SYNC_LOG"; then
       cert_report_set CERT_FILEBASE newer_remote
+    elif grep -Fq "Initial certificate backup synchronization completed." "$SYNC_LOG"; then
+      # The runner intentionally redirects detailed Cert Store output to its
+      # persistent log. Its explicit success marker is the installer-facing result.
+      cert_report_set CERT_FILEBASE completed
     elif grep -Fq "WARNING: initial certificate backup synchronization failed" "$SYNC_LOG"; then
       cert_report_set CERT_FILEBASE failed
     else
@@ -886,14 +890,19 @@ esac
 case "${CERT_FILEBASE:-not_attempted}" in
   current) printf '%s\n' 'Резервная копия Filebase:         УЖЕ АКТУАЛЬНА' ;;
   updated) printf '%s\n' 'Резервная копия Filebase:         ОБНОВЛЕНА' ;;
+  completed) printf '%s\n' 'Резервная копия Filebase:         СИНХРОНИЗАЦИЯ УСПЕШНА; ДЕТАЛИ В ЖУРНАЛЕ' ;;
   newer_remote) printf '%s\n' 'Резервная копия Filebase:         В ХРАНИЛИЩЕ БОЛЕЕ НОВЫЙ СЕРТИФИКАТ' ;;
   failed) printf '%s\n' 'Резервная копия Filebase:         ОШИБКА СИНХРОНИЗАЦИИ' ;;
   disabled) printf '%s\n' 'Резервная копия Filebase:         ХРАНИЛИЩЕ ОТКЛЮЧЕНО' ;;
   *) printf '%s\n' 'Резервная копия Filebase:         НЕ ПРОВЕРЯЛАСЬ' ;;
 esac
-if [[ "${CERT_RESTORE:-}" == restored && "${CERT_ACME:-}" != not_started ]]; then
-  printf '%s\n' 'ВНИМАНИЕ: после восстановления был запрошен/запущен ACME-процесс.'
-fi
+case "${CERT_ACME:-not_started}" in
+  upstream_requested|started|issued|renewed)
+    if [[ "${CERT_RESTORE:-}" == restored ]]; then
+      printf '%s\n' 'ВНИМАНИЕ: после восстановления сертификата был запрошен/запущен ACME-процесс.'
+    fi
+    ;;
+esac
 printf '%s\n' '============================================================'
 if [[ "$SKIP_CERT" -eq 1 ]]; then
   printf '%s\n' "СЕРТИФИКАТ LET'S ENCRYPT НЕ ВЫПУЩЕН"
