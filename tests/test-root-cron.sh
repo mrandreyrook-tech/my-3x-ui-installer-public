@@ -54,4 +54,4 @@ install_root_cron_jobs
 grep -Fq '/usr/bin/x-ui restart-xray' "$FAKE_CRONTAB"
 grep -Fq '"/root/.acme.sh"/acme.sh --cron' "$FAKE_CRONTAB"
 grep -Fq '/usr/local/bin/admin-task' "$FAKE_CRONTAB"
-printf '%s\\n' '[OK] root crontab migration preserves existing jobs and is idempotent.'
+printf '%s\n' '[OK] root crontab migration preserves existing jobs and is idempotent.'
