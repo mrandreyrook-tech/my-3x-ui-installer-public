@@ -116,3 +116,21 @@ grep -Fq 'владение доменом будет подтверждено р
 pass "owner profile supports the verified HTTP-01 reverse-proxy route used by the test VM"
 
 printf '%s\n' "Safe test-mode checks passed."
+
+# Root crontab, verified Xray command and certificate-sync log retention.
+grep -Fq '/usr/bin/x-ui restart-xray' "$ROOT_DIR/lib/root-cron.sh" ||
+  fail "daily Xray restart must use the verified /usr/bin/x-ui command"
+grep -Fq '17 4 *  * * /usr/local/lib/my-3x-ui-installer/cert-sync-runner.sh' "$ROOT_DIR/lib/root-cron.sh" ||
+  grep -Fq '17 4 * * * /usr/local/lib/my-3x-ui-installer/cert-sync-runner.sh' "$ROOT_DIR/lib/root-cron.sh" ||
+  fail "daily certificate sync must be installed in root crontab"
+grep -Fq 'RESULT: certificate backup synchronization completed successfully.' "$ROOT_DIR/modules/cert-sync.sh" ||
+  fail "certificate sync log must record successful completion"
+grep -Fq 'ERROR: certificate backup synchronization failed' "$ROOT_DIR/modules/cert-sync.sh" ||
+  fail "certificate sync log must record failures"
+grep -Fq 'rotate 2' "$ROOT_DIR/modules/cert-sync.sh" &&
+grep -Fq 'maxage 2' "$ROOT_DIR/modules/cert-sync.sh" ||
+  fail "certificate sync logs must be rotated and limited to approximately two days"
+grep -Fq 'bash "$ROOT_DIR/modules/cron.sh" install' "$ROOT_DIR/modules/cert-sync.sh" &&
+grep -Fq 'bash "$ROOT_DIR/modules/cron.sh" install' "$INSTALLER" ||
+  fail "installer and cert-sync module must configure schedules through root crontab"
+pass "root crontab schedules, verified Xray command and two-day certificate-sync logging configured"

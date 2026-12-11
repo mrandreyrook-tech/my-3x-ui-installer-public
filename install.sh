@@ -806,17 +806,8 @@ DOMAIN="$DOMAIN" CERT_STORE_PROXY="$CERT_STORE_PROXY" CERT_RESTORED="$CERT_RESTO
 # Certificate backup is maintained only by the independent daily cert-sync task.
 # Do not overwrite an existing Filebase object during installation/restoration.
 
-# Cron is explicitly pinned to Moscow time; do not rely on system cron's timezone behavior.
-CRON_FILE="/etc/cron.d/my-3x-ui-xray-restart"
-backup_file "$CRON_FILE"
-cat > "$CRON_FILE" <<EOF
-SHELL=/bin/bash
-PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-CRON_TZ=Europe/Moscow
-${XRAY_RESTART_MINUTE} ${XRAY_RESTART_HOUR} * * * root /usr/local/x-ui/x-ui restart-xray >/dev/null 2>&1
-EOF
-chmod 644 "$CRON_FILE"
-systemctl enable --now cron
+# Keep installer schedules in root's primary crontab alongside acme.sh's own entry.
+bash "$ROOT_DIR/modules/cron.sh" install
 
 # Daily owner-profile certificate backup synchronization is independent from ACME.
 if [[ "$TEST_MODE" -eq 0 && "$SKIP_CERT" -eq 0 && -n "$CERT_STORE_URL" ]]; then

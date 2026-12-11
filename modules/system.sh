@@ -10,6 +10,6 @@ require_root
 backup_file /etc/localtime
 backup_file /etc/timezone
 apt_get update
-apt_get install -y curl ca-certificates jq sqlite3 ufw fail2ban htop chrony dnsutils openssl
+apt_get install -y curl ca-certificates jq sqlite3 ufw fail2ban htop chrony dnsutils openssl logrotate
 timedatectl set-timezone "$TIMEZONE"
 systemctl enable --now chrony fail2ban

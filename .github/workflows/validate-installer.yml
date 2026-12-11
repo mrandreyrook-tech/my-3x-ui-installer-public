@@ -35,3 +35,6 @@ jobs:
       - name: Verify safe test mode cannot issue production certificates
         shell: bash
         run: bash tests/test-safe-mode.sh
+      - name: Test root crontab migration and preservation
+        shell: bash
+        run: bash tests/test-root-cron.sh

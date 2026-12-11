@@ -7,7 +7,6 @@ LIB_DIR="/usr/local/lib/my-3x-ui-installer"
 CONFIG="/etc/my-3x-ui-cert-store.env"
 RUNTIME_CERT_STORE="$LIB_DIR/cert-store.sh"
 RUNNER="$LIB_DIR/cert-sync-runner.sh"
-CRON_FILE="/etc/cron.d/my-3x-ui-cert-sync"
 ACME_HOME="/root/.acme.sh"
 ACME_BIN="$ACME_HOME/acme.sh"
 UPSTREAM="$ACME_HOME/acme.sh.upstream"
@@ -53,26 +52,60 @@ case "$ACTION" in
     cat > "$RUNNER" <<'RUNNER_EOF'
 #!/usr/bin/env bash
 set -Eeuo pipefail
+
+LOG_FILE="/var/log/my-3x-ui-cert-sync.log"
+install -o root -g root -m 600 /dev/null "$LOG_FILE"
+exec >> "$LOG_FILE" 2>&1
+log_sync() {
+  printf '[%s] %s\\n' "$(date --iso-8601=seconds)" "$*"
+}
+
+log_sync "START: certificate backup synchronization."
 exec 9>/run/lock/my-3x-ui-cert-sync.lock
-flock -n 9 || exit 0
-[[ -r /etc/my-3x-ui-cert-store.env ]] || exit 1
-# Export the configuration variables to the child cert-store process.
+if ! flock -n 9; then
+  log_sync "SKIP: another certificate synchronization is already running."
+  exit 0
+fi
+if [[ ! -r /etc/my-3x-ui-cert-store.env ]]; then
+  log_sync "ERROR: Cert Store configuration is missing."
+  exit 1
+fi
+
 set -a
 source /etc/my-3x-ui-cert-store.env
 set +a
-exec bash /usr/local/lib/my-3x-ui-installer/cert-store.sh sync
+
+if bash /usr/local/lib/my-3x-ui-installer/cert-store.sh sync; then
+  log_sync "RESULT: certificate backup synchronization completed successfully."
+else
+  status=$?
+  log_sync "ERROR: certificate backup synchronization failed (exit code $status)."
+  exit "$status"
+fi
 RUNNER_EOF
     chmod 700 "$RUNNER"
-    cat > "$CRON_FILE" <<'CRON_EOF'
-SHELL=/bin/bash
-PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-CRON_TZ=Europe/Moscow
-17 4 * * * root /usr/local/lib/my-3x-ui-installer/cert-sync-runner.sh >> /var/log/my-3x-ui-cert-sync.log 2>&1
-CRON_EOF
-    chmod 644 "$CRON_FILE"
+
+    LOGROTATE_FILE="/etc/logrotate.d/my-3x-ui-cert-sync"
+    cat > "$LOGROTATE_FILE" <<'LOGROTATE_EOF'
+/var/log/my-3x-ui-cert-sync.log {
+    daily
+    rotate 2
+    maxage 2
+    dateext
+    dateformat -%Y%m%d
+    missingok
+    notifempty
+    compress
+    delaycompress
+    copytruncate
+    su root root
+}
+LOGROTATE_EOF
+    chmod 644 "$LOGROTATE_FILE"
     touch /var/log/my-3x-ui-cert-sync.log
     chmod 600 /var/log/my-3x-ui-cert-sync.log
     systemctl enable --now cron
+    bash "$ROOT_DIR/modules/cron.sh" install
     echo "Daily certificate backup sync installed (04:17 Europe/Moscow)."
     # Populate/update Filebase immediately; do not leave a new installation
     # without a current backup until tomorrow. A transient failure is non-fatal:
@@ -84,7 +117,8 @@ CRON_EOF
     fi
     ;;
   remove)
-    rm -f "$CRON_FILE" "$RUNNER" "$CONFIG"
+    rm -f "$RUNNER" "$CONFIG" /etc/logrotate.d/my-3x-ui-cert-sync
+    bash "$ROOT_DIR/modules/cron.sh" install
     ;;
   *)
     echo "Usage: cert-sync.sh install|remove" >&2
