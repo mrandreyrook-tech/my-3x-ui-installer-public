@@ -138,3 +138,7 @@ pass "root crontab schedules, verified Xray command and two-day certificate-sync
 grep -Fq 'rm -f "$RUNNER" "$CONFIG"' "$ROOT_DIR/modules/cert-sync.sh" ||
   fail "removing certificate sync must retain logrotate policy until old logs expire"
 pass "certificate sync log retention policy remains active to age out old logs"
+
+grep -Fq -- '-mmin +2880 -delete' "$ROOT_DIR/modules/cert-sync.sh" ||
+  fail "certificate sync must prune rotated log archives older than 48 hours"
+pass "certificate sync archives older than 48 hours are pruned"
