@@ -118,7 +118,7 @@ LOGROTATE_EOF
     fi
     ;;
   remove)
-    rm -f "$RUNNER" "$CONFIG" /etc/logrotate.d/my-3x-ui-cert-sync
+    rm -f "$RUNNER" "$CONFIG"
     bash "$ROOT_DIR/modules/cron.sh" install
     ;;
   *)
