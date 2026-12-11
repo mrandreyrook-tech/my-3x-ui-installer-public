@@ -56,6 +56,8 @@ set -Eeuo pipefail
 LOG_FILE="/var/log/my-3x-ui-cert-sync.log"
 touch "$LOG_FILE"
 chmod 600 "$LOG_FILE"
+# Remove rotated log archives older than 48 hours; logrotate also enforces daily rotation.
+find /var/log -maxdepth 1 -type f -name 'my-3x-ui-cert-sync.log-*' -mmin +2880 -delete
 exec >> "$LOG_FILE" 2>&1
 log_sync() {
   printf '[%s] %s\n' "$(date --iso-8601=seconds)" "$*"
