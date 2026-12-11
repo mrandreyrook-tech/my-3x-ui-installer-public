@@ -134,3 +134,7 @@ grep -Fq 'bash "$ROOT_DIR/modules/cron.sh" install' "$ROOT_DIR/modules/cert-sync
 grep -Fq 'bash "$ROOT_DIR/modules/cron.sh" install' "$INSTALLER" ||
   fail "installer and cert-sync module must configure schedules through root crontab"
 pass "root crontab schedules, verified Xray command and two-day certificate-sync logging configured"
+
+grep -Fq 'rm -f "$RUNNER" "$CONFIG"' "$ROOT_DIR/modules/cert-sync.sh" ||
+  fail "removing certificate sync must retain logrotate policy until old logs expire"
+pass "certificate sync log retention policy remains active to age out old logs"
